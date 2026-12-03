@@ -7,11 +7,15 @@
    5. Ansichten (Start, Baustelle, Bericht, Einstellungen)   6. Fotos, Unterschrift
    7. Wetter, Diktat   8. Export, Druck, Sicherung   9. Start
    ============================================================================ */
-const VERSION = "1.6.0";
+const VERSION = "1.7.0";
 const $app = document.getElementById("app");
 
 /* ---------- 1. Hilfsfunktionen ---------- */
 const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+const NOHIDE = ["personal", "leistungen", "sign"]; // diese Abschnitte lassen sich nicht ausblenden
+const maengelOf = r => (r.maengel || []).filter(m => m.text), openCount = r => maengelOf(r).filter(m => m.status !== "erledigt").length;
+const fixPhotoIds = r => (r.maengel || []).flatMap(m => (m.fix && m.fix.fotos) || []);
+const firmLabel = () => (S && S.settings && S.settings.firma) || "Firma", omName = r => { const o = (r.personal || []).find(x => x.om && x.name); return o ? o.name : ""; };
 const pad2 = n => String(n).padStart(2, "0");
 const todayISO = () => { const d = new Date(); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); };
 const fmtDate = iso => { if (!iso) return ""; const [y, m, d] = iso.split("-"); return new Date(+y, m - 1, +d).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }); };
@@ -155,7 +159,7 @@ function viewLock() {
 
 /* ---------- 4. Navigation ---------- */
 const nav = { view: "home", pid: null, rid: null, tab: "berichte", q: "", gq: "", month: todayISO().slice(0, 7) };
-function go(view, pid, rid) { nav.view = view; if (pid !== undefined) nav.pid = pid; if (rid !== undefined) nav.rid = rid; render(false); window.scrollTo(0, 0); }
+function go(view, pid, rid, mode) { nav.mode = mode || null; nav.view = view; if (pid !== undefined) nav.pid = pid; if (rid !== undefined) nav.rid = rid; render(false); window.scrollTo(0, 0); }
 let renderToken = 0;
 async function render(keepScroll = true) {
   const t = ++renderToken, y = window.scrollY;
@@ -238,10 +242,12 @@ function viewProject() {
     tabs.append(h("button", { role: "tab", "aria-selected": nav.tab === k ? "true" : "false", class: "small" + (nav.tab === k ? " active" : ""), onclick: () => { nav.tab = k; render(false); } }, l)));
   root.append(tabs);
   if (nav.tab === "maengel") {
-    const all = defectsOf(p.id).sort((a, b) => (a.status === "erledigt") - (b.status === "erledigt") || b.date.localeCompare(a.date));
+    const all = defectsOf(p.id).filter(m => m.text).sort((a, b) => b.date.localeCompare(a.date)), open = all.filter(m => m.status !== "erledigt"), done = all.filter(m => m.status === "erledigt");
     if (!all.length) root.append(h("div", { class: "empty" }, "Keine Mängel erfasst."));
-    all.forEach(m => root.append(h("button", { class: "list-item", onclick: () => go("report", p.id, m.rid) }, h("span", {}, h("div", { class: "t" }, m.text || "(ohne Text)"),
-      h("div", { class: "muted" }, [fmtDate(m.date), m.verantw && "Verantw.: " + m.verantw, m.frist && "Frist " + fmtDate(m.frist)].filter(Boolean).join(" · "))), h("span", { class: "pill " + (m.status === "erledigt" ? "done" : "open") }, m.status === "erledigt" ? "erledigt" : "offen"))));
+    const item = (m, isDone) => h("button", { class: "list-item", onclick: () => isDone ? fixDetail(m) : go("report", p.id, m.rid, "maengel") }, h("span", {}, h("div", { class: "t" }, m.text),
+      h("div", { class: "muted" }, [fmtDate(m.date), m.verantw && "Verantw.: " + m.verantw, !isDone && m.frist && "Frist " + fmtDate(m.frist), isDone && m.fix && m.fix.date && "behoben am " + fmtDate(m.fix.date)].filter(Boolean).join(" · "))), h("span", { class: "pill " + (isDone ? "done" : "open") }, isDone ? "behoben" : "offen"));
+    if (open.length) { root.append(h("h3", { class: "gal-h" }, "Offen (" + open.length + ")")); open.forEach(m => root.append(item(m, false))); }
+    if (done.length) { root.append(h("h3", { class: "gal-h" }, "Behoben (" + done.length + ")")); done.forEach(m => root.append(item(m, true))); }
   } else if (nav.tab === "bilder") {
     const box = h("div"), withPh = rs.filter(r => (r.fotos || []).length); root.append(box);
     if (!withPh.length) box.append(h("div", { class: "empty" }, "Noch keine Fotos."));
@@ -253,7 +259,7 @@ function viewProject() {
     const draw = () => { list.replaceChildren(); nav.q = q.value; const s = q.value.trim().toLowerCase(); const hit = rs.filter(r => !s || reportText(r).includes(s));
       if (!hit.length) list.append(h("div", { class: "empty" }, rs.length ? "Keine Treffer." : "Noch kein Bericht. Starte mit „Bericht für heute“."));
       hit.forEach(r => list.append(h("button", { class: "list-item", onclick: () => go("report", p.id, r.id) }, h("span", {}, h("div", { class: "t" }, fmtDate(r.date)),
-        h("div", { class: "muted" }, [wLabel(r.weather), (r.personal || []).length + " Pers.", (r.fotos || []).length + " Fotos"].filter(Boolean).join(" · "))), r.locked ? h("span", { class: "pill lock" }, "abgeschlossen") : h("span", { class: "muted" }, "›")))); };
+        h("div", { class: "muted" }, [wLabel(r.weather), (r.personal || []).length + " Pers.", (r.fotos || []).length + " Fotos"].filter(Boolean).join(" · "))), h("span", { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end" }, openCount(r) ? h("span", { class: "pill open" }, "Mängel: " + openCount(r) + "/" + maengelOf(r).length + " offen") : null, r.locked ? h("span", { class: "pill lock" }, "abgeschlossen") : h("span", { class: "muted" }, "›"))))); };
     q.addEventListener("input", draw); root.append(q, h("div", { style: "height:8px" }), list); draw();
     if (rs.length) root.append(h("div", { style: "margin-top:14px" }, h("button", { onclick: () => exportCSV(p) }, "Alle Berichte als CSV (Excel)")));
   }
@@ -272,7 +278,7 @@ function newReport(p, date) {
     pruef: { geraet: "", netz: "TN-S", pruefer: S.settings.name || "", rows: [] }, besonderes: "", anordnungen: "", maengel: [], fotos: [], signBL: null, signAG: null, locked: false, created: new Date().toISOString() };
   S.reports.push(r); saveR(r); flush().then(() => go("report", p.id, r.id));
 }
-async function deleteReport(r) { for (const f of r.fotos || []) { await DB.del("photos", f.id); if (PU[f.id]) { URL.revokeObjectURL(PU[f.id]); delete PU[f.id]; } } await DB.del("reports", r.id); pending.delete("reports:" + r.id); S.reports = S.reports.filter(x => x.id !== r.id); }
+async function deleteReport(r) { for (const id of fixPhotoIds(r)) { try { await DB.del("photos", id); } catch (e) { } if (PU[id]) { URL.revokeObjectURL(PU[id]); delete PU[id]; } } for (const f of r.fotos || []) { await DB.del("photos", f.id); if (PU[f.id]) { URL.revokeObjectURL(PU[f.id]); delete PU[f.id]; } } await DB.del("reports", r.id); pending.delete("reports:" + r.id); S.reports = S.reports.filter(x => x.id !== r.id); }
 
 /* Auswertung: Stunden pro Person, pro Kalenderwoche */
 function calcStats(pid, month) {
@@ -292,7 +298,7 @@ function viewStats(p) {
   box.append(h("h3", {}, "Stunden pro Kalenderwoche"), wk.length ? h("div", { class: "scroll-x" }, h("table", { class: "data" }, h("tr", {}, h("th", {}, "Woche"), h("th", { class: "n" }, "Berichte"), h("th", { class: "n" }, "Std.")),
     ...wk.map(k => h("tr", {}, h("td", {}, k.replace("-", " ")), h("td", { class: "n" }, String(st.weeks[k].days)), h("td", { class: "n" }, fmtH(st.weeks[k].std)))))) : h("div", { class: "empty" }, "Keine Berichte."));
   box.append(h("div", { style: "margin-top:14px" }, h("button", { disabled: !names.length, onclick: () => {
-    const rows = [["Datum", "Name", "Firma/Gewerk", "Stunden"]]; st.rs.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(r => (r.personal || []).forEach(x => rows.push([r.date, x.name, x.firma, x.std])));
+    const rows = [["Datum", "Name", "Obermonteur", "Stunden"]]; st.rs.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(r => (r.personal || []).forEach(x => rows.push([r.date, x.name, x.om ? "ja" : "", x.std])));
     saveFile("Stundenzettel " + nav.month + ".csv", new Blob(["﻿" + rows.map(r => r.map(csvCell).join(";")).join("\r\n")], { type: "text/csv" })); } }, "Stundenzettel als CSV")));
   return box;
 }
@@ -357,13 +363,13 @@ function zaehlerOk(nr) { return !nr || /^\d{8,14}$/.test(nr.replace(/[\s-]/g, ""
 
 async function viewReport() {
   const r = S.reports.find(x => x.id === nav.rid), p = r && proj(r.projectId); if (!r || !p) { nav.view = "home"; return viewHome(); }
-  migrate(r); await loadPhotos(r.fotos.map(f => f.id)); const root = h("div");
-  if (r.locked) return viewDocument(r, p, root);
+  migrate(r); await loadPhotos([...r.fotos.map(f => f.id), ...fixPhotoIds(r)]); const root = h("div");
+  if (r.locked || nav.mode === "maengel") return viewDocument(r, p, root, nav.mode === "maengel");
   const EYE = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>', EYE_OFF = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></svg>';
-  const sec = (key, title, badge, body, warn) => { r.hidden = r.hidden || {}; const eye = h("button", { class: "eye", type: "button" }), det = h("details", { class: "sec" + (r.hidden[key] ? " off" : ""), open: S.open[key] ? true : null, ontoggle: e => { S.open[key] = e.target.open; } });
+  const sec = (key, title, badge, body, warn) => { r.hidden = r.hidden || {}; const canHide = !NOHIDE.includes(key), eye = h("button", { class: "eye", type: "button" }), det = h("details", { class: "sec" + (r.hidden[key] ? " off" : ""), open: S.open[key] ? true : null, ontoggle: e => { S.open[key] = e.target.open; } });
     const paint = () => { eye.innerHTML = r.hidden[key] ? EYE_OFF : EYE; eye.setAttribute("aria-label", r.hidden[key] ? "Im Bericht einblenden" : "Im abgeschlossenen Bericht ausblenden"); det.classList.toggle("off", !!r.hidden[key]); };
     eye.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); r.hidden[key] = !r.hidden[key]; saveR(r); paint(); toast(r.hidden[key] ? "„" + title + "“ wird im Bericht und PDF nicht angezeigt" : "„" + title + "“ wird wieder angezeigt"); }); paint();
-    det.append(h("summary", {}, h("span", { class: "st" }, title), badge != null && badge !== "" ? h("span", { class: "badge" + (warn ? " warn" : "") }, String(badge)) : null, eye), h("div", { class: "body" }, body)); return det; };
+    det.append(h("summary", {}, h("span", { class: "st" }, title), badge != null && badge !== "" ? h("span", { class: "badge" + (warn ? " warn" : "") }, String(badge)) : null, canHide ? eye : null), h("div", { class: "body" }, body)); return det; };
   const bind = (el, obj, key) => { el.addEventListener("input", () => { obj[key] = el.value; saveR(r); }); return el; };
   const inp = (obj, key, attrs) => bind(h("input", { ...attrs, value: obj[key] ?? "" }), obj, key);
   const sel = (obj, key, opts, label, blank) => { const s = h("select", { "aria-label": label }, blank != null ? h("option", { value: "" }, blank) : null, ...opts.map(o => h("option", { value: o }, o))); s.value = obj[key] || ""; s.addEventListener("change", () => { obj[key] = s.value; saveR(r); }); return s; };
@@ -380,11 +386,12 @@ async function viewReport() {
     fld("Wind", inp(r.weather, "wind", { placeholder: "z. B. schwach", "aria-label": "Wind" }), ""), fld("Arbeitsbeginn", inp(r, "von", { type: "time", "aria-label": "Arbeitsbeginn" }), ""), fld("Arbeitsende", inp(r, "bis", { type: "time", "aria-label": "Arbeitsende" }), "")),
     S.settings.wetter ? h("button", { class: "small", style: "margin-top:10px", onclick: () => fetchWeather(r) }, "Wetter online abrufen") : null)));
 
-  const pers = h("div"); r.personal.forEach((x, i) => { const fi = inp(x, "firma", { "aria-label": "Firma oder Gewerk" }), nm = pickInput(r, x, "name", "Person auswählen", () => projNames(p.id).list, { ph: "Name wählen", label: "Name", onchange: v => { const f = projNames(p.id).firm[v]; if (f && !x.firma) { x.firma = f; fi.value = f; saveR(r); } } });
-    pers.append(h("div", { class: "row" }, fld("Name", nm), fld("Firma / Gewerk", fi), fld("Std.", inp(x, "std", { type: "number", inputmode: "decimal", step: "0.25", "aria-label": "Stunden" }), "sm"), del(r.personal, i))); });
+  const pers = h("div"); r.personal.forEach((x, i) => { const nm = pickInput(r, x, "name", "Person auswählen", () => projNames(p.id).list, { ph: "Name wählen", label: "Name" });
+    const om = h("button", { class: "small om" + (x.om ? " on" : ""), type: "button", "aria-pressed": x.om ? "true" : "false", "aria-label": "Obermonteur", title: "Als Obermonteur markieren", onclick: () => { const old = omName(r), was = x.om; r.personal.forEach(y => { y.om = false; }); x.om = !was; const nw = omName(r); if (!r.nameMF || r.nameMF === old) r.nameMF = nw; saveR(r); render(); } }, "OM");
+    pers.append(h("div", { class: "row" }, fld("Name", nm), fld("Std.", inp(x, "std", { type: "number", inputmode: "decimal", step: "0.25", "aria-label": "Stunden" }), "sm"), om, del(r.personal, i))); });
   const sumStd = r.personal.reduce((a, x) => a + (num(x.std) || 0), 0);
   root.append(sec("personal", "Personal", r.personal.length ? r.personal.length + " · " + fmtH(sumStd) + " Std." : "", h("div", {}, pers, empty(r.personal, "Noch niemand eingetragen."),
-    h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, add(r.personal, { name: "", firma: "", std: "8" }, "+ Person"), h("button", { class: "small", onclick: () => copyPrev(r, p, "personal") }, "Personal vom letzten Bericht")))));
+    h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, add(r.personal, { name: "", std: "8" }, "+ Person"), h("button", { class: "small", onclick: () => copyPrev(r, p, "personal") }, "Personal vom letzten Bericht"), h("span", { class: "muted", style: "font-size:13px;align-self:center" }, "OM = Obermonteur")))));
 
   const ger = h("div"); r.geraete.forEach((x, i) => ger.append(h("div", { class: "row" }, fld("Gerät / Maschine", pickInput(r, x, "name", "Gerät auswählen", () => projGeraete(p.id), { ph: "Gerät wählen", label: "Gerät" })), fld("Std.", inp(x, "std", { type: "number", inputmode: "decimal", step: "0.25", "aria-label": "Stunden" }), "sm"), del(r.geraete, i))));
   root.append(sec("geraete", "Geräte und Maschinen", r.geraete.length || "", h("div", {}, ger, empty(r.geraete, "Keine Geräte eingetragen."), h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, add(r.geraete, { name: "", std: "" }, "+ Gerät"), h("button", { class: "small", onclick: () => copyPrev(r, p, "geraete") }, "Geräte vom letzten Bericht")))));
@@ -430,14 +437,22 @@ function viewReport2(r, p, root, u) {
     rowsBox, empty(pr.rows, "Keine Stromkreise."), add(pr.rows, { kreis: "", bez: "", leitung: "", fiArt: "", fiTyp: "", fiIn: "", fiIdn: "", lsChar: "", lsIn: "", rpe: "", riso: "", rcdMs: "", rcdMa: "", zs: "" }, "+ Stromkreis"),
     h("p", { class: "muted", style: "font-size:13px" }, "Die Hinweise sind nur eine grobe Orientierung: Isolation mindestens 1 MΩ, RCD-Zeit höchstens 300 ms, Auslösestrom zwischen 50 und 100 % von IΔn, Zs höchstens 230 V geteilt durch den Auslösestrom (B = 5, C = 10, D = 20, K = 14 mal Nennstrom). Sie ersetzen keine Prüfung nach VDE 0100-600."), null), bad > 0));
 
-  const sigRow = defs => h("div", {}, ...defs.map(([k, n, lab]) => h("div", { style: "margin-top:12px" }, h("label", {}, "Name " + lab.toLowerCase()), inp(r, n, { "aria-label": "Name " + lab, placeholder: "Name" }), h("div", { style: "height:8px" }), sigField(r, k, lab))));
+  const sigRow = defs => h("div", {}, ...defs.map(([k, n, lab]) => h("div", { style: "margin-top:12px" }, h("label", {}, "Name (" + lab + ")"), inp(r, n, { "aria-label": "Name " + lab, placeholder: "Name" }), h("div", { style: "height:8px" }), sigField(r, k, lab))));
   const area = (obj, key, ph) => { const t = bind(h("textarea", { placeholder: ph }), obj, key); t.value = obj[key] || ""; return h("div", {}, t, S.settings.diktat && SR ? h("div", { class: "chips", style: "margin-top:6px" }, micBtn(t, obj, key, r)) : null); };
-  root.append(sec("besonderes", "Anmerkungen", r.besonderes ? "ausgefüllt" : "", h("div", {}, area(r, "besonderes", "z. B. Stromausfall, Wasserschaden, Verzug durch Vorgewerk, Unfall, Besucher …"), h("p", { class: "muted", style: "font-size:13px;margin:12px 0 0" }, "Optional: Unterschriften, zum Beispiel bei Mängeln an anderen Gewerken"), sigRow([["signA1", "nameA1", "Unterschrift 1"], ["signA2", "nameA2", "Unterschrift 2"]]))));
+  const anmBox = () => { if (r.anmP1 === undefined) r.anmP1 = S.settings.firma || ""; if (r.anmP2 === undefined) r.anmP2 = "";
+    const cb = h("input", { type: "checkbox", id: "anm-sig", checked: r.anmSig ? true : null }); cb.addEventListener("change", () => { r.anmSig = cb.checked; saveR(r); render(); });
+    const chk = h("label", { for: "anm-sig", style: "display:flex;gap:10px;align-items:center;text-transform:none;font-size:15px;letter-spacing:0;color:var(--ink);margin-top:12px" }, cb, "Unterschriften benötigt");
+    if (!r.anmSig) return h("div", {}, chk);
+    const p1 = inp(r, "anmP1", { "aria-label": "Firma 1", placeholder: "Firma 1" }), p2 = inp(r, "anmP2", { "aria-label": "Firma 2", placeholder: "Firma 2" }); p1.addEventListener("change", render); p2.addEventListener("change", render);
+    return h("div", {}, chk, h("p", { class: "muted", style: "font-size:13px;margin:10px 0 4px" }, "Zwischen welchen Firmen findet das statt?"), h("div", { class: "grid" }, fld("Firma 1", p1, ""), fld("Firma 2", p2, "")), sigRow([["signA1", "nameA1", r.anmP1 || "Firma 1"], ["signA2", "nameA2", r.anmP2 || "Firma 2"]])); };
+  root.append(sec("besonderes", "Anmerkungen", r.besonderes ? "ausgefüllt" : "", h("div", {}, area(r, "besonderes", "z. B. Stromausfall, Wasserschaden, Verzug durch Vorgewerk, Unfall, Besucher …"), anmBox())));
   root.append(sec("anordnungen", "Anordnungen und Absprachen", r.anordnungen ? "ausgefüllt" : "", h("div", {}, area(r, "anordnungen", "Wer hat was angeordnet? Änderungswünsche des Auftraggebers …"), h("p", { class: "muted", style: "font-size:13px;margin:12px 0 0" }, "Wer hat die Anordnung gegeben?"), sigRow([["signAO", "nameAO", "Anordnender"]]))));
 
-  const mae = h("div"); r.maengel.forEach((x, i) => { const st = sel(x, "status", ["offen", "erledigt"], "Status"); st.addEventListener("change", () => render());
-    mae.append(h("div", { class: "mrow" }, h("div", {}, h("label", {}, "Mangel / Aufgabe"), inp(x, "text", { "aria-label": "Mangel" })), h("div", { class: "grid", style: "margin-top:8px" }, fld("Verantwortlich", inp(x, "verantw", { "aria-label": "Verantwortlich" }), ""), fld("Frist", inp(x, "frist", { type: "date", "aria-label": "Frist" }), ""), fld("Status", st, "")), h("div", { style: "margin-top:8px" }, del(r.maengel, i)))); });
-  root.append(sec("maengel", "Mängel und offene Punkte", r.maengel.length ? r.maengel.filter(m => m.status !== "erledigt").length + " offen" : "", h("div", {}, mae, empty(r.maengel, "Keine Mängel."), add(r.maengel, { text: "", verantw: "", frist: "", status: "offen" }, "+ Mangel"), h("p", { class: "muted", style: "font-size:13px;margin:12px 0 0" }, "Bestätigung: beide Seiten haben von den Mängeln erfahren"), sigRow([["signMK", "nameMK", "Kunde"], ["signMF", "nameMF", "Firma (Obermonteur)"]])), r.maengel.some(m => m.status !== "erledigt")));
+  const mae = h("div"); r.maengel.forEach((x, i) => { const done = x.status === "erledigt";
+    mae.append(h("div", { class: "mrow" }, h("div", {}, h("label", {}, "Mangel / Aufgabe"), inp(x, "text", { "aria-label": "Mangel" })), h("div", { class: "grid", style: "margin-top:8px" }, fld("Verantwortlich", inp(x, "verantw", { "aria-label": "Verantwortlich" }), ""), fld("Frist", inp(x, "frist", { type: "date", "aria-label": "Frist" }), "")),
+      h("div", { style: "display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap" }, h("span", { class: "pill " + (done ? "done" : "open") }, done ? "behoben" + (x.fix && x.fix.date ? " am " + fmtDate(x.fix.date) : "") : "offen"), del(r.maengel, i)))); });
+  if (!r.nameMF) { r.nameMF = omName(r); }
+  root.append(sec("maengel", "Mängel und offene Punkte", r.maengel.length ? openCount(r) + " offen" : "", h("div", {}, mae, empty(r.maengel, "Keine Mängel."), add(r.maengel, { text: "", verantw: "", frist: "", status: "offen" }, "+ Mangel"), h("p", { class: "muted", style: "font-size:13px;margin:12px 0 0" }, "Bestätigung: beide Seiten haben von den Mängeln erfahren"), sigRow([["signMK", "nameMK", "Kunde"], ["signMF", "nameMF", firmLabel()]])), r.maengel.some(m => m.status !== "erledigt")));
 
   const ph = h("div", { class: "photos" }); r.fotos.forEach((f, i) => ph.append(h("div", { class: "photo" }, h("img", { src: PU[f.id] || "", alt: f.note || "Baustellenfoto", onclick: () => viewPhoto(f) }),
     h("div", { class: "b" }, sel(f, "tag", TAGS, "Art des Fotos"), inp(f, "note", { placeholder: "Notiz zum Foto", "aria-label": "Fotonotiz" }), h("div", { style: "display:flex;gap:6px" }, h("button", { class: "small", style: "flex:1", onclick: () => annotate(f, r) }, "Markieren"),
@@ -452,12 +467,43 @@ function viewReport2(r, p, root, u) {
     h("button", { class: "danger", "aria-label": "Bericht löschen", onclick: async () => { if (await ask("Diesen Bericht mit allen Fotos endgültig löschen?")) { await deleteReport(r); go("project", p.id); } } }, "Löschen"))));
   return root;
 }
-function viewDocument(r, p, root) { // abgeschlossener Bericht: sieht aus wie ein Dokument
-  root.append(topbar(fmtDate(r.date), () => go("project", p.id), h("span", { class: "pill lock" }, "abgeschlossen")));
-  const doc = h("article", { class: "doc" }); doc.innerHTML = reportHTML(r, p); doc.querySelectorAll("img[data-fid]").forEach(im => { im.style.cursor = "zoom-in"; im.addEventListener("click", () => viewPhoto(r.fotos.find(f => f.id === im.dataset.fid) || { id: im.dataset.fid })); }); root.append(doc);
-  root.append(h("div", { class: "bar" }, h("div", { class: "in" }, h("button", { class: "primary", onclick: () => pdfReport(r, p) }, "PDF"),
+function viewDocument(r, p, root, mm) { // abgeschlossener Bericht: sieht aus wie ein Dokument. mm = geöffnet aus dem Mängel-Tab
+  root.append(topbar(fmtDate(r.date), () => go("project", p.id), r.locked ? h("span", { class: "pill lock" }, "abgeschlossen") : null));
+  const doc = h("article", { class: "doc" }); doc.innerHTML = reportHTML(r, p); doc.querySelectorAll("img[data-fid]").forEach(im => { im.style.cursor = "zoom-in"; im.addEventListener("click", () => viewPhoto({ id: im.dataset.fid })); }); root.append(doc);
+  if (mm) root.append(h("div", { class: "bar" }, h("div", { class: "in" }, h("button", { class: "primary", onclick: () => fixDialog(r, p) }, "Mängel beheben" + (openCount(r) ? " (" + openCount(r) + " offen)" : "")))));
+  else root.append(h("div", { class: "bar" }, h("div", { class: "in" }, h("button", { class: "primary", onclick: () => pdfReport(r, p) }, "PDF"),
     h("button", { onclick: async () => { if (await ask("Bearbeitung aktivieren? Der Bericht ist dann nicht mehr abgeschlossen. Die Unterschriften bleiben erhalten.", "Bearbeiten", false)) { r.locked = false; saveR(r); render(); } } }, "Bearbeiten aktivieren"))));
   return root;
+}
+/* ---------- Mängel beheben ---------- */
+function fixDialog(r, p) {
+  const list = maengelOf(r); if (!openCount(r)) return toast("Alle Mängel dieses Berichts sind bereits behoben");
+  const box = h("div"); let m, cur = null, fix = null;
+  const cancelFix = async () => { if (fix) for (const id of fix.fotos) { try { await DB.del("photos", id); } catch (e) { } delete PU[id]; } fix = null; cur = null; };
+  const drawList = () => { box.replaceChildren(h("h2", { style: "margin-bottom:6px" }, "Mängel beheben"), h("p", { class: "muted", style: "font-size:13px" }, "Wähle den Mangel, den du behoben hast. Behobene Mängel erscheinen im Tab „Mängel“ unter „Behoben“."));
+    list.forEach(x => box.append(h("button", { class: "list-item", disabled: x.status === "erledigt" ? "disabled" : null, style: x.status === "erledigt" ? "opacity:.55" : "", onclick: () => { cur = x; fix = { note: "", date: todayISO(), fotos: [], nameF: omName(r), nameK: "" }; drawForm(); } },
+      h("span", {}, h("div", { class: "t" }, x.text), h("div", { class: "muted" }, [x.verantw && "Verantwortlich: " + x.verantw, x.frist && "Frist " + fmtDate(x.frist)].filter(Boolean).join(" · "))), h("span", { class: "pill " + (x.status === "erledigt" ? "done" : "open") }, x.status === "erledigt" ? "behoben" : "offen"))));
+    box.append(h("div", { class: "acts" }, h("button", { onclick: () => m.remove() }, "Schließen"))); };
+  const drawForm = () => { const note = h("textarea", { "aria-label": "Wie wurde der Mangel behoben?", placeholder: "z. B. Dose neu gesetzt und ausgerichtet" }); note.value = fix.note; note.addEventListener("input", () => { fix.note = note.value; });
+    const dt = h("input", { type: "date", value: fix.date, "aria-label": "Datum" }); dt.addEventListener("input", () => { fix.date = dt.value; });
+    const nf = h("input", { value: fix.nameF, "aria-label": "Name " + firmLabel(), placeholder: "Name" }); nf.addEventListener("input", () => { fix.nameF = nf.value; }); const nk = h("input", { value: fix.nameK, "aria-label": "Name Kunde", placeholder: "Name" }); nk.addEventListener("input", () => { fix.nameK = nk.value; });
+    const cam = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: e => add([...e.target.files]) }), gal = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none", onchange: e => add([...e.target.files]) });
+    const add = async files => { for (const f of files) { try { const blob = await shrink(f, 1600, 0.82), id = "f" + uid(); await DB.put("photos", { id, blob }); fix.fotos.push(id); } catch (e) { toast("Foto konnte nicht gespeichert werden"); } } await loadPhotos(fix.fotos); drawForm(); };
+    const ph = h("div", { class: "gal" }, ...fix.fotos.map(id => h("button", { class: "gal-i", type: "button", "aria-label": "Foto ansehen", onclick: () => viewPhoto({ id }) }, h("img", { src: PU[id] || "", alt: "Foto der Behebung" }))));
+    box.replaceChildren(h("h2", { style: "margin-bottom:6px" }, "Mangel beheben"), h("p", { style: "font-weight:700;margin:0 0 10px" }, cur.text), h("label", {}, "Wie wurde der Mangel behoben?"), note, S.settings.diktat && SR ? h("div", { style: "margin-top:6px" }, micBtn(note, fix, "note", r)) : null,
+      h("div", { style: "height:10px" }), h("label", {}, "Behoben am"), dt, h("div", { style: "height:10px" }), h("label", {}, "Fotos"), fix.fotos.length ? ph : null, cam, gal, h("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px" }, h("button", { class: "small", onclick: () => cam.click() }, "+ Foto aufnehmen"), h("button", { class: "small", onclick: () => gal.click() }, "Aus Galerie")),
+      h("div", { style: "height:12px" }), h("label", {}, "Name (" + firmLabel() + ")"), nf, h("div", { style: "height:8px" }), sigField(r, "signF", firmLabel(), fix, drawForm), h("div", { style: "height:12px" }), h("label", {}, "Name (Kunde)"), nk, h("div", { style: "height:8px" }), sigField(r, "signK", "Kunde", fix, drawForm),
+      h("div", { class: "acts" }, h("button", { onclick: async () => { await cancelFix(); drawList(); } }, "Zurück"), h("button", { class: "primary", onclick: async () => {
+        if (!fix.note.trim()) return toast("Bitte kurz notieren, wie der Mangel behoben wurde"); if (!fix.signF || !fix.signK) return toast("Bitte beide Unterschriften einholen (" + firmLabel() + " und Kunde)");
+        cur.fix = { ...fix, at: new Date().toISOString() }; cur.status = "erledigt"; saveR(r); await flush(); fix = null; m.remove(); render(); toast(openCount(r) ? "Mangel behoben, " + openCount(r) + " offen" : "Alle Mängel behoben. Der Bericht ist mängelfrei."); } }, "Als behoben speichern"))); };
+  m = modal([box], true); const closeOrig = m.remove.bind(m); m.remove = () => { cancelFix(); closeOrig(); }; drawList();
+}
+async function fixDetail(mg) { // behobener Mangel: Notiz, Fotos, Unterschriften
+  const f = mg.fix || {}; await loadPhotos(f.fotos || []); let m;
+  m = modal([h("h2", { style: "margin-bottom:6px" }, "Behobener Mangel"), h("p", { style: "font-weight:700;margin:0 0 6px" }, mg.text), h("p", { class: "muted", style: "font-size:13px;margin:0 0 10px" }, "Gemeldet im Bericht vom " + fmtDate(mg.date) + (f.date ? " · behoben am " + fmtDate(f.date) : "")),
+    h("label", {}, "Behebung"), h("p", { style: "white-space:pre-line;margin:4px 0 10px" }, f.note || "–"), (f.fotos || []).length ? h("div", { class: "gal" }, ...f.fotos.map(id => h("button", { class: "gal-i", type: "button", "aria-label": "Foto ansehen", onclick: () => viewPhoto({ id }) }, h("img", { src: PU[id] || "", alt: "Foto der Behebung" })))) : null,
+    h("div", { class: "grid", style: "margin-top:12px" }, ...[["signF", "nameF", firmLabel()], ["signK", "nameK", "Kunde"]].map(([k, n, lab]) => h("div", {}, h("label", {}, lab), h("div", { class: "sigprev" }, f[k] ? h("img", { src: f[k], alt: "Unterschrift " + lab }) : "–"), h("div", { class: "muted", style: "font-size:13px" }, [f[n], f[k + "At"] && fmtDT(f[k + "At"])].filter(Boolean).join(" · "))))),
+    h("div", { class: "acts" }, h("button", { class: "primary", onclick: () => m.remove() }, "Schließen"))], true);
 }
 function copyPrev(r, p, what) {
   const has = x => (x[what] || []).some(e => e.name), prev = reportsOf(p.id).find(x => x.id !== r.id && x.date < r.date && has(x)) || reportsOf(p.id).find(x => x.id !== r.id && has(x));
@@ -601,9 +647,9 @@ async function buildReportPdf(r, p) {
   if (s.logo) { try { const im = await jpegFromData(s.logo, 400), h = 30, w = Math.min(120, h * im.w / im.h); d.image(im, d.W - d.M - w, d.M - 4, w, w * im.h / im.w); } catch (e) { } }
   d.para("Bautagesbericht", 20, { bold: true, after: 3 }); d.line(d.M, d.y, d.W - d.M, d.y, 2, "0.83 0.34 0.04 RG"); d.y += 8;
   d.para(p.name, 11, { bold: true, after: 1 }); d.para([p.adresse, p.auftraggeber && "Auftraggeber: " + p.auftraggeber, p.bauleiter && "Bauleiter: " + p.bauleiter, s.firma].filter(Boolean).join("  ·  "), 9, { gray: 0.3, after: 6 });
-  const hid = k => (r.hidden || {})[k];
+  const hid = k => !NOHIDE.includes(k) && (r.hidden || {})[k];
   d.table([0.2, 0.3, 0.2, 0.3], null, hid("wetter") ? [["Datum", fmtDate(r.date), "", ""]] : [["Datum", fmtDate(r.date), "Arbeitszeit", (r.von || "") + " – " + (r.bis || "")], ["Wetter", wLabel(r.weather) || "–", "Wind", r.weather.wind || "–"]], 9);
-  if (!hid("personal")) { d.section("Personal"); d.bullets((r.personal || []).filter(x => x.name).map(x => x.name + (x.firma ? " (" + x.firma + ")" : "") + (x.std ? " – " + x.std + " Std." : ""))); }
+  if (!hid("personal")) { d.section("Personal"); d.bullets((r.personal || []).filter(x => x.name).map(x => x.name + (x.om ? " (Obermonteur)" : "") + (x.std ? " – " + x.std + " Std." : ""))); }
   if (!hid("geraete")) { d.section("Geräte und Maschinen"); d.bullets((r.geraete || []).filter(x => x.name).map(x => x.name + (x.std ? " – " + x.std + " Std." : ""))); }
   if (!hid("leistungen")) { d.section("Ausgeführte Leistungen"); d.bullets(leistungenList(r)); }
   if (!hid("lieferungen")) { d.section("Material"); d.bullets((r.lieferungen || []).filter(x => x.text).map(x => x.text + (x.menge ? " – " + x.menge + " " + (x.einheit || "") : "") + (x.nr ? " – Lieferschein " + x.nr : ""))); }
@@ -611,14 +657,17 @@ async function buildReportPdf(r, p) {
   if (pr.rows.length && !hid("pruef")) { d.section("Messprotokoll"); d.para("Messgerät: " + (pr.geraet || "–") + "   ·   Netzform: " + (pr.netz || "–") + "   ·   Prüfer: " + (pr.pruefer || "–") + (pr.anlage || pr.ort ? "\nAnlage: " + (pr.anlage || "–") + "   ·   Ort: " + (pr.ort || "–") : ""), 9, { after: 4 });
     d.table([0.13, 0.13, 0.17, 0.12, 0.09, 0.09, 0.09, 0.08, 0.1], ["Stromkreis", "Leitung", "FI / LS", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"],
       pr.rows.map(x => { const e = evalRow(x); return [[x.kreis, x.bez].filter(Boolean).join(" "), x.leitung, deviceText(x), x.rpe, x.riso, x.rcdMs, x.rcdMa, x.zs, !e.any ? "" : e.issues.length ? e.issues.join("; ") : "i. O."]; }), 7.5); }
-  const drawSigs = async defs => { const list = defs.filter(([k, n]) => r[k] || r[n]); for (let i = 0; i < list.length; i += 2) { d.ensure(92); const sw = (d.cw - 20) / 2, y0 = d.y;
+  const drawSigs = async (defs, o) => { o = o || r; const list = defs.filter(([k, n]) => o[k] || o[n]); for (let i = 0; i < list.length; i += 2) { d.ensure(92); const sw = (d.cw - 20) / 2, y0 = d.y;
       for (let j = 0; j < 2 && i + j < list.length; j++) { const [key, nm, lab] = list[i + j], x = d.M + j * (sw + 20);
-        if (r[key]) { try { const im = await jpegFromData(r[key], 600), hh = Math.min(60, sw * im.h / im.w); d.image(im, x, y0, hh * im.w / im.h, hh); } catch (e) { } }
-        d.line(x, y0 + 64, x + sw, y0 + 64, 0.7); d.text((r[nm] ? r[nm] + "  ·  " : "") + lab + (r[key + "At"] ? "  ·  " + fmtDT(r[key + "At"]) : ""), x, y0 + 75, 8, false, 0.3); }
+        if (o[key]) { try { const im = await jpegFromData(o[key], 600), hh = Math.min(60, sw * im.h / im.w); d.image(im, x, y0, hh * im.w / im.h, hh); } catch (e) { } }
+        d.line(x, y0 + 64, x + sw, y0 + 64, 0.7); d.text((o[nm] ? o[nm] + "  ·  " : "") + lab + (o[key + "At"] ? "  ·  " + fmtDT(o[key + "At"]) : ""), x, y0 + 75, 8, false, 0.3); }
       d.y = y0 + 88; } };
-  if (!hid("besonderes")) { d.section("Anmerkungen"); d.para(r.besonderes || "–", 9.5); await drawSigs([["signA1", "nameA1", "Unterschrift 1"], ["signA2", "nameA2", "Unterschrift 2"]]); }
+  if (!hid("besonderes")) { d.section("Anmerkungen"); d.para(r.besonderes || "–", 9.5); if (r.anmSig) { d.para("Bestätigung zwischen: " + (r.anmP1 || "Firma 1") + " und " + (r.anmP2 || "Firma 2"), 9, { gray: 0.3, after: 4 }); await drawSigs([["signA1", "nameA1", r.anmP1 || "Firma 1"], ["signA2", "nameA2", r.anmP2 || "Firma 2"]]); } }
   if (!hid("anordnungen")) { d.section("Anordnungen und Absprachen"); d.para(r.anordnungen || "–", 9.5); await drawSigs([["signAO", "nameAO", "Anordnender"]]); }
-  if (!hid("maengel")) { d.section("Mängel und offene Punkte"); const mm = (r.maengel || []).filter(m => m.text); if (mm.length) d.table([0.5, 0.2, 0.16, 0.14], ["Mangel", "Verantwortlich", "Frist", "Status"], mm.map(m => [m.text, m.verantw, m.frist ? fmtDate(m.frist) : "", m.status]), 9); else d.para("–", 9.5, { gray: 0.5 }); await drawSigs([["signMK", "nameMK", "Kunde"], ["signMF", "nameMF", "Firma (Obermonteur)"]]); }
+  if (!hid("maengel")) { d.section("Mängel und offene Punkte"); const mm = (r.maengel || []).filter(m => m.text); if (mm.length) d.table([0.5, 0.2, 0.16, 0.14], ["Mangel", "Verantwortlich", "Frist", "Status"], mm.map(m => [m.text, m.verantw, m.frist ? fmtDate(m.frist) : "", m.status === "erledigt" ? "behoben" : "offen"]), 9); else d.para("–", 9.5, { gray: 0.5 }); await drawSigs([["signMK", "nameMK", "Kunde"], ["signMF", "nameMF", firmLabel()]]);
+    for (const m of mm.filter(x => x.status === "erledigt" && x.fix)) { const f = m.fix; d.ensure(60); d.para("Behoben: " + m.text + (f.date ? " (am " + fmtDate(f.date) + ")" : ""), 9.5, { bold: true, after: 2 }); d.para(f.note || "–", 9.5);
+      for (const id of f.fotos || []) { const x = await DB.get("photos", id); if (x) { try { const im = await jpegFromBlob(x.blob), hh = Math.min(110, 200 * im.h / im.w); d.ensure(hh + 10); d.image(im, d.M, d.y, hh * im.w / im.h, hh); d.y += hh + 6; } catch (e) { } } }
+      await drawSigs([["signF", "nameF", firmLabel()], ["signK", "nameK", "Kunde"]], f); } }
   const fotos = []; if (!hid("fotos")) for (const f of r.fotos || []) { const x = await DB.get("photos", f.id); if (x) { try { fotos.push({ im: await jpegFromBlob(x.blob), cap: [f.tag, f.note].filter(Boolean).join(": ") }); } catch (e) { } } }
   if (fotos.length) { d.section("Fotos"); const gap = 10, w = (d.cw - gap) / 2;
     for (let i = 0; i < fotos.length; i += 2) { const row = fotos.slice(i, i + 2).map(f => ({ ...f, h: w * f.im.h / f.im.w })), hh = Math.max(...row.map(f => f.h)) + 22; d.ensure(hh);
@@ -680,13 +729,13 @@ function dataJson() { return { v: 2, exported: new Date().toISOString(), project
 function excelSheets() {
   const pn = id => (proj(id) || {}).name || "", rs = S.reports.slice().sort((a, b) => pn(a.projectId).localeCompare(pn(b.projectId)) || a.date.localeCompare(b.date));
   const hrs = r => (r.personal || []).reduce((a, x) => a + (num(x.std) || 0), 0), over = [["Baustelle", "Datum", "Wetter", "Beginn", "Ende", "Personenstunden", "Leistungen", "Anmerkungen", "Anordnungen", "Mängel offen", "Fotos", "Abgeschlossen"]];
-  const pers = [["Baustelle", "Datum", "Name", "Firma / Gewerk", "Stunden"]], mess = [["Baustelle", "Datum", "Anlage", "Ort", "Kreis", "Bezeichnung", "Leitung", "FI Art", "FI Typ", "FI Nennstrom A", "FI Fehlerstrom mA", "LS Charakteristik", "LS Nennstrom A", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"]];
-  const mang = [["Baustelle", "Datum", "Mangel", "Verantwortlich", "Frist", "Status"]], zae = [["Baustelle", "Datum", "Zählertyp", "Zählernummer", "Stand", "Einheit"]];
+  const pers = [["Baustelle", "Datum", "Name", "Obermonteur", "Stunden"]], mess = [["Baustelle", "Datum", "Anlage", "Ort", "Kreis", "Bezeichnung", "Leitung", "FI Art", "FI Typ", "FI Nennstrom A", "FI Fehlerstrom mA", "LS Charakteristik", "LS Nennstrom A", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"]];
+  const mang = [["Baustelle", "Datum", "Mangel", "Verantwortlich", "Frist", "Status", "Behoben am", "Behebung"]], zae = [["Baustelle", "Datum", "Zählertyp", "Zählernummer", "Stand", "Einheit"]];
   rs.forEach(r => { const P = pn(r.projectId);
     over.push([P, r.date, wLabel(r.weather), r.von, r.bis, hrs(r), leistungenList(r).join("; "), r.besonderes, r.anordnungen, (r.maengel || []).filter(m => m.status !== "erledigt").length, (r.fotos || []).length, r.locked ? "ja" : "nein"]);
-    (r.personal || []).forEach(x => pers.push([P, r.date, x.name, x.firma, num(x.std) == null ? x.std : num(x.std)]));
+    (r.personal || []).forEach(x => pers.push([P, r.date, x.name, x.om ? "ja" : "", num(x.std) == null ? x.std : num(x.std)]));
     ((r.pruef || {}).rows || []).forEach(x => { const e = evalRow(x), n = k => num(x[k]) == null ? x[k] : num(x[k]); mess.push([P, r.date, (r.pruef || {}).anlage, (r.pruef || {}).ort, x.kreis, x.bez, x.leitung, x.fiArt, x.fiTyp, n("fiIn"), n("fiIdn"), x.lsChar, n("lsIn"), n("rpe"), n("riso"), n("rcdMs"), n("rcdMa"), n("zs"), e.issues.join("; ")]); });
-    (r.maengel || []).forEach(m => mang.push([P, r.date, m.text, m.verantw, m.frist, m.status])); (r.zaehler || []).forEach(z => zae.push([P, r.date, z.typ, z.nr, num(z.stand) == null ? z.stand : num(z.stand), z.einheit]));
+    (r.maengel || []).forEach(m => mang.push([P, r.date, m.text, m.verantw, m.frist, m.status, m.fix ? m.fix.date : "", m.fix ? m.fix.note : ""])); (r.zaehler || []).forEach(z => zae.push([P, r.date, z.typ, z.nr, num(z.stand) == null ? z.stand : num(z.stand), z.einheit]));
   });
   return [{ name: "Berichte", rows: over }, { name: "Personal", rows: pers }, { name: "Messwerte", rows: mess }, { name: "Mängel", rows: mang }, { name: "Zählerstände", rows: zae }];
 }
@@ -718,6 +767,7 @@ async function backupPlain() {
   try {
     for (const r of rs) { i++; toast("Bericht " + i + " von " + rs.length + " …"); const p = proj(r.projectId) || { name: "Baustelle" }, dir = safeName(p.name);
       files.push({ name: uniq("Berichte/" + dir + "/" + r.date + ".pdf"), data: new Uint8Array(await (await buildReportPdf(r, p)).arrayBuffer()) });
+      for (const id of fixPhotoIds(r)) { const x = await DB.get("photos", id); if (x) files.push({ name: "Fotos/" + dir + "/" + r.date + "_Mangel_" + id + ".jpg", data: new Uint8Array(await x.blob.arrayBuffer()) }); }
       let n = 0; for (const f of r.fotos || []) { const x = await DB.get("photos", f.id); if (x) files.push({ name: "Fotos/" + dir + "/" + r.date + "_" + pad2(++n) + "_" + f.id + ".jpg", data: new Uint8Array(await x.blob.arrayBuffer()) }); } }
     files.push({ name: "Auswertung.xlsx", data: new Uint8Array(await makeXlsx(excelSheets()).arrayBuffer()) });
     files.push({ name: "Sicherung/bautagebuch-daten.json", data: enc.encode(JSON.stringify(dataJson())) });
@@ -745,13 +795,14 @@ async function importBackup(file) {
 }
 
 /* ---------- 6b. Unterschrift (Vollbild), Foto-Ansicht mit Zoom, Diktat ---------- */
-function sigField(r, key, label) { // kleines Feld zeigt nur die Vorschau. Unterschreiben geht nur im Vollbild.
-  const prev = h("div", { class: "sigprev", role: "button", tabindex: "0", "aria-label": "Unterschreiben: " + label, onclick: () => sigFull(r, key, label) }, r[key] ? h("img", { src: r[key], alt: "Unterschrift " + label }) : "Antippen zum Unterschreiben");
-  return h("div", {}, h("label", {}, label), prev, r[key] ? h("button", { class: "small", style: "margin-top:6px", onclick: async () => { if (await ask("Unterschrift löschen?")) { r[key] = null; r[key + "At"] = null; saveR(r); render(); } } }, "Löschen") : null,
-    r[key + "At"] ? h("div", { class: "muted", style: "font-size:13px;margin-top:4px" }, "Unterschrieben " + fmtDT(r[key + "At"])) : null);
+function sigField(r, key, label, obj, done) { // kleines Feld zeigt nur die Vorschau. Unterschreiben geht nur im Vollbild.
+  const o = obj || r, again = done || render;
+  const prev = h("div", { class: "sigprev", role: "button", tabindex: "0", "aria-label": "Unterschreiben: " + label, onclick: () => sigFull(r, key, label, o, again) }, o[key] ? h("img", { src: o[key], alt: "Unterschrift " + label }) : "Antippen zum Unterschreiben");
+  return h("div", {}, h("label", {}, label), prev, o[key] ? h("button", { class: "small", style: "margin-top:6px", onclick: async () => { if (await ask("Unterschrift löschen?")) { o[key] = null; o[key + "At"] = null; saveR(r); again(); } } }, "Löschen") : null,
+    o[key + "At"] ? h("div", { class: "muted", style: "font-size:13px;margin-top:4px" }, "Unterschrieben " + fmtDT(o[key + "At"])) : null);
 }
-function sigFull(r, key, label) {
-  const cv = h("canvas", { "aria-label": "Unterschriftsfeld " + label }), wrap = h("div", { class: "cvwrap" }, cv); let dirty = false, strokes = [], cur = null, ctx;
+function sigFull(r, key, label, obj, done) {
+  const o = obj || r, cv = h("canvas", { "aria-label": "Unterschriftsfeld " + label }), wrap = h("div", { class: "cvwrap" }, cv); let dirty = false, strokes = [], cur = null, ctx;
   const size = () => { const b = wrap.getBoundingClientRect(), dpr = 2; cv.width = Math.max(200, Math.round((b.width - 20) * dpr)); cv.height = Math.max(100, Math.round((b.height - 20) * dpr)); paint(); };
   const paint = () => { ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height); ctx.lineWidth = 5; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#111";
     strokes.forEach(s => { ctx.beginPath(); s.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); if (s.length === 1) ctx.lineTo(s[0][0] + .1, s[0][1]); ctx.stroke(); }); };
@@ -759,10 +810,10 @@ function sigFull(r, key, label) {
   cv.addEventListener("pointerdown", e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); cur = [pos(e)]; strokes.push(cur); dirty = true; paint(); });
   cv.addEventListener("pointermove", e => { if (!cur) return; cur.push(pos(e)); paint(); });
   const end = () => { cur = null; }; cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
-  const close = () => { removeEventListener("resize", size); ov.remove(); document.body.style.overflow = ""; };
-  const ov = h("div", { class: "fs", role: "dialog", "aria-modal": "true", "aria-label": "Unterschrift " + label }, h("div", { style: "padding:10px 12px 0;font-weight:700" }, "Unterschrift: " + label), wrap,
+  const close = () => { removeEventListener("resize", size); ov.remove(); document.body.style.overflow = document.querySelector(".modal") ? "" : ""; };
+  const ov = h("div", { class: "fs", style: "z-index:60", role: "dialog", "aria-modal": "true", "aria-label": "Unterschrift " + label }, h("div", { style: "padding:10px 12px 0;font-weight:700" }, "Unterschrift: " + label), wrap,
     h("div", { class: "acts" }, h("button", { onclick: close }, "Abbrechen"), h("button", { onclick: () => { strokes = []; dirty = false; paint(); } }, "Neu"),
-      h("button", { class: "primary", onclick: () => { if (!dirty || !strokes.length) return toast("Bitte erst unterschreiben"); r[key] = cv.toDataURL("image/png"); r[key + "At"] = new Date().toISOString(); saveR(r); close(); render(); } }, "Bestätigen")));
+      h("button", { class: "primary", onclick: () => { if (!dirty || !strokes.length) return toast("Bitte erst unterschreiben"); o[key] = cv.toDataURL("image/png"); o[key + "At"] = new Date().toISOString(); saveR(r); close(); (done || render)(); } }, "Bestätigen")));
   document.body.append(ov); document.body.style.overflow = "hidden"; addEventListener("resize", size); size();
 }
 async function viewPhoto(f) { // einziger Ort, an dem gezoomt werden darf. Das Bild kann nie aus dem Sichtfeld geschoben werden.
@@ -848,7 +899,7 @@ function parseDiktat(raw, r, p) {
 function applyDiktat(r, p, list) {
   let n = 0; const fm = projNames(p.id).firm;
   list.filter(e => e.on).forEach(e => { n++;
-    if (e.cat === "personal") { if (e.text.trim() && !r.personal.some(x => (x.name || "").trim().toLowerCase() === e.text.trim().toLowerCase())) { r.personal.push({ id: uid(), name: e.text.trim(), firma: fm[e.text.trim()] || "", std: e.std || "8" }); S.open.personal = true; } }
+    if (e.cat === "personal") { if (e.text.trim() && !r.personal.some(x => (x.name || "").trim().toLowerCase() === e.text.trim().toLowerCase())) { r.personal.push({ id: uid(), name: e.text.trim(), std: e.std || "8" }); S.open.personal = true; } }
     else if (e.cat === "taet") { const f = r.leistungen.find(x => !x.text); if (f) f.text = e.text; else r.leistungen.push({ id: uid(), text: e.text }); S.open.leistungen = true; }
     else if (e.cat === "geraet") { if (!r.geraete.some(x => x.name === e.text)) r.geraete.push({ id: uid(), name: e.text, std: "" }); S.open.geraete = true; }
     else if (e.cat === "material") { r.lieferungen.push({ id: uid(), text: e.text, menge: e.menge || "", einheit: e.einheit || "Stk.", nr: "" }); S.open.lieferungen = true; }
@@ -879,19 +930,19 @@ function diktatReview(r, p, raw) {
 }
 /* ---------- 8b. Dokument-Ansicht und PDF ---------- */
 function reportHTML(r, p) { // Dokumentansicht. Fotos und Unterschriften bleiben auf dem Gerät (blob:/data:)
-  const li = a => { a = a.filter(x => x.name || x.text); return a.length ? "<ul>" + a.map(x => "<li>" + esc(x.name || x.text) + (x.firma ? " (" + esc(x.firma) + ")" : "") + (x.std ? " – " + esc(x.std) + " Std." : "") + (x.menge ? " – " + esc(x.menge) + " " + esc(x.einheit || "") : "") + (x.nr ? " – LS " + esc(x.nr) : "") + "</li>").join("") + "</ul>" : "<p class=m>–</p>"; };
+  const li = a => { a = a.filter(x => x.name || x.text); return a.length ? "<ul>" + a.map(x => "<li>" + esc(x.name || x.text) + (x.om ? " (Obermonteur)" : "") + (x.std ? " – " + esc(x.std) + " Std." : "") + (x.menge ? " – " + esc(x.menge) + " " + esc(x.einheit || "") : "") + (x.nr ? " – LS " + esc(x.nr) : "") + "</li>").join("") + "</ul>" : "<p class=m>–</p>"; };
   const txt = s => s ? "<p>" + esc(s).replace(/\n/g, "<br>") + "</p>" : "<p class=m>–</p>";
   const tbl = (head, rows) => rows.length ? "<table><tr>" + head.map(x => "<th>" + esc(x) + "</th>").join("") + "</tr>" + rows.map(c => "<tr>" + c.map(x => "<td>" + esc(x) + "</td>").join("") + "</tr>").join("") + "</table>" : "<p class=m>–</p>";
-  const s = S.settings, pr = r.pruef || { rows: [] }, le = leistungenList(r), hid = k => (r.hidden || {})[k];
-  const sigs = defs => { const l = defs.filter(([k, n]) => r[k] || r[n]); return l.length ? '<div class="sg">' + l.map(([k, n, lab]) => "<div>" + (r[k] ? '<img src="' + r[k] + '" alt="">' : "<br><br>") + "<br>" + esc((r[n] ? r[n] + " · " : "") + lab) + (r[k + "At"] ? "<br><small>" + esc(fmtDT(r[k + "At"])) + "</small>" : "") + "</div>").join("") + "</div>" : ""; };
+  const s = S.settings, pr = r.pruef || { rows: [] }, le = leistungenList(r), hid = k => !NOHIDE.includes(k) && (r.hidden || {})[k];
+  const sigs = (defs, o) => { o = o || r; const l = defs.filter(([k, n]) => o[k] || o[n]); return l.length ? '<div class="sg">' + l.map(([k, n, lab]) => "<div>" + (o[k] ? '<img src="' + o[k] + '" alt="">' : "<br><br>") + "<br>" + esc((o[n] ? o[n] + " · " : "") + lab) + (o[k + "At"] ? "<br><small>" + esc(fmtDT(o[k + "At"])) + "</small>" : "") + "</div>").join("") + "</div>" : ""; };
   const sec = (k, title, body) => hid(k) ? "" : "<h2>" + title + "</h2>" + body;
   return (s.logo ? '<img class="logo" src="' + s.logo + '" alt="">' : "") + "<h1>Bautagesbericht</h1><p><b>" + esc(p.name) + "</b><br>" + esc([p.adresse, p.auftraggeber && "Auftraggeber: " + p.auftraggeber, p.bauleiter && "Bauleiter: " + p.bauleiter, s.firma].filter(Boolean).join(" · ")) + "</p>" +
     (hid("wetter") ? "<table><tr><th>Datum</th><td>" + esc(fmtDate(r.date)) + "</td></tr></table>" : "<table><tr><th>Datum</th><td>" + esc(fmtDate(r.date)) + "</td><th>Arbeitszeit</th><td>" + esc(r.von) + " – " + esc(r.bis) + "</td></tr><tr><th>Wetter</th><td>" + esc(wLabel(r.weather) || "–") + "</td><th>Wind</th><td>" + esc(r.weather.wind || "–") + "</td></tr></table>") +
     sec("personal", "Personal", li(r.personal)) + sec("geraete", "Geräte und Maschinen", li(r.geraete)) + sec("leistungen", "Ausgeführte Leistungen", le.length ? "<ul>" + le.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "<p class=m>–</p>") + sec("lieferungen", "Material", li(r.lieferungen)) +
     ((r.zaehler || []).some(x => x.nr || x.stand) ? sec("zaehler", "Zählerstände", tbl(["Zähler-Nr.", "Zählertyp", "Stand"], r.zaehler.filter(x => x.nr || x.stand).map(x => [x.nr, x.typ, (x.stand || "") + (x.einheit ? " " + x.einheit : "")]))) : "") +
     (pr.rows.length ? sec("pruef", "Messprotokoll", "<p>Messgerät: " + esc(pr.geraet || "–") + " · Netzform: " + esc(pr.netz || "–") + " · Prüfer: " + esc(pr.pruefer || "–") + (pr.anlage || pr.ort ? "<br>Anlage: " + esc(pr.anlage || "–") + " · Ort: " + esc(pr.ort || "–") : "") + "</p>" + tbl(["Kreis", "Schutz", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"], pr.rows.map(x => { const e = evalRow(x); return [[x.kreis, x.bez, x.leitung].filter(Boolean).join(" · "), deviceText(x), x.rpe, x.riso, x.rcdMs, x.rcdMa, x.zs, !e.any ? "" : e.issues.length ? e.issues.join(", ") : "i. O."]; }))) : "") +
-    sec("besonderes", "Anmerkungen", txt(r.besonderes) + sigs([["signA1", "nameA1", "Unterschrift 1"], ["signA2", "nameA2", "Unterschrift 2"]])) + sec("anordnungen", "Anordnungen und Absprachen", txt(r.anordnungen) + sigs([["signAO", "nameAO", "Anordnender"]])) +
-    sec("maengel", "Mängel und offene Punkte", tbl(["Mangel", "Verantwortlich", "Frist", "Status"], (r.maengel || []).filter(m => m.text).map(m => [m.text, m.verantw, m.frist ? fmtDate(m.frist) : "", m.status])) + sigs([["signMK", "nameMK", "Kunde"], ["signMF", "nameMF", "Firma (Obermonteur)"]])) +
+    sec("besonderes", "Anmerkungen", txt(r.besonderes) + (r.anmSig ? "<p class=m>Bestätigung zwischen: " + esc(r.anmP1 || "Firma 1") + " und " + esc(r.anmP2 || "Firma 2") + "</p>" + sigs([["signA1", "nameA1", r.anmP1 || "Firma 1"], ["signA2", "nameA2", r.anmP2 || "Firma 2"]]) : "")) + sec("anordnungen", "Anordnungen und Absprachen", txt(r.anordnungen) + sigs([["signAO", "nameAO", "Anordnender"]])) +
+    sec("maengel", "Mängel und offene Punkte", tbl(["Mangel", "Verantwortlich", "Frist", "Status"], (r.maengel || []).filter(m => m.text).map(m => [m.text, m.verantw, m.frist ? fmtDate(m.frist) : "", m.status === "erledigt" ? "behoben" : "offen"])) + sigs([["signMK", "nameMK", "Kunde"], ["signMF", "nameMF", firmLabel()]]) + (r.maengel || []).filter(m => m.text && m.status === "erledigt" && m.fix).map(m => { const f = m.fix; return "<h3>Behoben: " + esc(m.text) + (f.date ? " (" + esc(fmtDate(f.date)) + ")" : "") + "</h3>" + txt(f.note) + ((f.fotos || []).length ? '<div class="ph">' + f.fotos.map(id => PU[id] ? '<figure><img data-fid="' + id + '" src="' + PU[id] + '" alt=""></figure>' : "").join("") + "</div>" : "") + sigs([["signF", "nameF", firmLabel()], ["signK", "nameK", "Kunde"]], f); }).join("")) +
     sec("fotos", "Fotos", (r.fotos || []).length ? '<div class="ph">' + r.fotos.map(f => PU[f.id] ? '<figure><img data-fid="' + f.id + '" src="' + PU[f.id] + '" alt=""><figcaption>' + esc([f.tag, f.note].filter(Boolean).join(": ")) + "</figcaption></figure>" : "").join("") + "</div>" : "<p class=m>–</p>") +
     sec("sign", "Unterschrift", sigs([["signBL", "", "Obermonteur"], ["signAG", "", "Auftraggeber"]]) || '<div class="sg"><div><br><br><br>Obermonteur</div></div>') +
     '<p class="m"><small>Erstellt ' + esc(fmtDT(r.created)) + (r.lockedAt ? ", abgeschlossen " + esc(fmtDT(r.lockedAt)) : "") + ".</small></p>";
