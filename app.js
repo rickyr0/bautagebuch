@@ -7,7 +7,7 @@
    5. Ansichten (Start, Baustelle, Bericht, Einstellungen)   6. Fotos, Unterschrift
    7. Wetter, Diktat   8. Export, Druck, Sicherung   9. Start
    ============================================================================ */
-const VERSION = "1.8.0";
+const VERSION = "1.8.1";
 const $app = document.getElementById("app");
 
 /* ---------- 1. Hilfsfunktionen ---------- */
@@ -956,7 +956,7 @@ function diktatReview(r, p, raw) {
 function reportHTML(r, p) { // Dokumentansicht. Fotos und Unterschriften bleiben auf dem Gerät (blob:/data:)
   const li = a => { a = a.filter(x => x.name || x.text); return a.length ? "<ul>" + a.map(x => "<li>" + esc(x.name || x.text) + (x.om ? " (Obermonteur)" : "") + (x.std ? " – " + esc(x.std) + " Std." : "") + (x.menge ? " – " + esc(x.menge) + " " + esc(x.einheit || "") : "") + (x.nr ? " – LS " + esc(x.nr) : "") + "</li>").join("") + "</ul>" : "<p class=m>–</p>"; };
   const txt = s => s ? "<p>" + esc(s).replace(/\n/g, "<br>") + "</p>" : "<p class=m>–</p>";
-  const tbl = (head, rows) => rows.length ? "<table><tr>" + head.map(x => "<th>" + esc(x) + "</th>").join("") + "</tr>" + rows.map(c => "<tr>" + c.map(x => "<td>" + esc(x) + "</td>").join("") + "</tr>").join("") + "</table>" : "<p class=m>–</p>";
+  const tbl = (head, rows) => rows.length ? "<table" + (head.length > 5 ? ' class="wide"' : "") + "><tr>" + head.map(x => "<th>" + esc(x) + "</th>").join("") + "</tr>" + rows.map(c => "<tr>" + c.map(x => "<td>" + esc(x) + "</td>").join("") + "</tr>").join("") + "</table>" : "<p class=m>–</p>";
   const s = S.settings, pr = r.pruef || { rows: [] }, le = leistungenList(r), hid = k => !NOHIDE.includes(k) && (r.hidden || {})[k];
   const sigs = (defs, o) => { o = o || r; const l = defs.filter(([k, n]) => o[k] || o[n]); return l.length ? '<div class="sg">' + l.map(([k, n, lab]) => "<div>" + (o[k] ? '<img src="' + o[k] + '" alt="">' : "<br><br>") + "<br>" + esc((o[n] ? o[n] + " · " : "") + lab) + (o[k + "At"] ? "<br><small>" + esc(fmtDT(o[k + "At"])) + "</small>" : "") + "</div>").join("") + "</div>" : ""; };
   const sec = (k, title, body) => hid(k) ? "" : "<h2>" + title + "</h2>" + body;

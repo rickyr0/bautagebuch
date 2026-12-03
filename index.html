@@ -122,7 +122,7 @@ input[type=time],input[type=date],input[type=month]{min-height:44px;line-height:
 .doc{background:#fff;color:#111;border-radius:4px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.25);font:14px/1.45 Arial,sans-serif}
 .doc h1{font-size:21px;margin:0 0 4px;border-bottom:3px solid #d4570a;padding-bottom:6px}
 .doc h2{font:700 11px Arial,sans-serif;text-transform:uppercase;letter-spacing:.05em;background:#eee;color:#111;padding:3px 6px;margin:14px 0 5px}
-.doc table{border-collapse:collapse;width:100%;font-size:13px}.doc td,.doc th{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top}
+.doc{overflow-x:auto;max-width:100%}.doc table{border-collapse:collapse;width:100%;font-size:13px;table-layout:auto}.doc table.wide{font-size:9.5px}.doc table.wide td,.doc table.wide th{padding:2px 2px;overflow-wrap:normal;word-break:normal}.doc table.wide td:nth-child(-n+2){overflow-wrap:anywhere}.doc table.wide td:not(:nth-child(-n+2)),.doc table.wide th{white-space:nowrap}.doc table.wide th{white-space:normal}.doc td,.doc th{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top}
 .doc .m{color:#666}.doc .ph{display:grid;grid-template-columns:1fr 1fr;gap:8px}.doc figure{margin:0}.doc figure img{width:100%}
 .doc .sg{display:flex;gap:16px}.doc .sg>div{flex:1}.doc .sg img{max-width:100%;border-bottom:1px solid #111}.doc .logo{display:block;max-height:44px;max-width:50%;margin:0 0 8px auto}.doc ul{margin:2px 0;padding-left:18px}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
