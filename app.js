@@ -7,15 +7,20 @@
    5. Ansichten (Start, Baustelle, Bericht, Einstellungen)   6. Fotos, Unterschrift
    7. Wetter, Diktat   8. Export, Druck, Sicherung   9. Start
    ============================================================================ */
-const VERSION = "1.7.0";
+const VERSION = "1.8.0";
 const $app = document.getElementById("app");
 
 /* ---------- 1. Hilfsfunktionen ---------- */
 const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
 const NOHIDE = ["personal", "leistungen", "sign"]; // diese Abschnitte lassen sich nicht ausblenden
-const maengelOf = r => (r.maengel || []).filter(m => m.text), openCount = r => maengelOf(r).filter(m => m.status !== "erledigt").length;
+const maengelOf = r => (r.maengel || []).filter(m => m.text && m.text.trim()), openCount = r => maengelOf(r).filter(m => m.status !== "erledigt").length;
 const fixPhotoIds = r => (r.maengel || []).flatMap(m => (m.fix && m.fix.fotos) || []);
 const firmLabel = () => (S && S.settings && S.settings.firma) || "Firma", omName = r => { const o = (r.personal || []).find(x => x.om && x.name); return o ? o.name : ""; };
+/* Leere Zeilen: Felder, die hinzugefügt, aber nie ausgefüllt wurden */
+const PR_KEYS = ["kreis", "bez", "leitung", "fiArt", "fiTyp", "fiIn", "fiIdn", "lsChar", "lsIn", "rpe", "riso", "rcdMs", "rcdMa", "zs"];
+const EMPTY_RULES = { personal: x => !(x.name || "").trim(), geraete: x => !(x.name || "").trim(), lieferungen: x => !(x.text || "").trim(), zaehler: x => !(x.nr || "").trim() && !(x.stand || "").toString().trim(), maengel: x => !(x.text || "").trim() };
+const emptyRows = r => { const o = []; for (const k in EMPTY_RULES) (r[k] || []).forEach(x => { if (EMPTY_RULES[k](x)) o.push([k, x]); }); ((r.pruef && r.pruef.rows) || []).forEach(x => { if (PR_KEYS.every(k => !String(x[k] || "").trim())) o.push(["pruef", x]); }); return o; };
+const cleanEmpty = r => { const e = emptyRows(r).map(a => a[1]); if (!e.length) return 0; for (const k in EMPTY_RULES) r[k] = (r[k] || []).filter(x => !e.includes(x)); if (r.pruef) r.pruef.rows = r.pruef.rows.filter(x => !e.includes(x)); saveR(r); return e.length; };
 const pad2 = n => String(n).padStart(2, "0");
 const todayISO = () => { const d = new Date(); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); };
 const fmtDate = iso => { if (!iso) return ""; const [y, m, d] = iso.split("-"); return new Date(+y, m - 1, +d).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }); };
@@ -107,7 +112,7 @@ async function loadAll() {
 function applyTheme() { const t = S.settings.theme; if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme"); }
 const proj = pid => S.projects.find(p => p.id === pid);
 const reportsOf = pid => S.reports.filter(r => r.projectId === pid).sort((a, b) => b.date.localeCompare(a.date));
-const defectsOf = pid => S.reports.filter(r => !pid || r.projectId === pid).flatMap(r => (r.maengel || []).map(m => ({ ...m, rid: r.id, pid: r.projectId, date: r.date })));
+const defectsOf = pid => S.reports.filter(r => !pid || r.projectId === pid).flatMap(r => (r.maengel || []).filter(m => m.text && m.text.trim()).map(m => ({ ...m, rid: r.id, pid: r.projectId, date: r.date })));
 const openDefects = pid => defectsOf(pid).filter(m => m.status !== "erledigt");
 async function loadPhotos(ids) {
   for (const id of ids) if (!PU[id]) { try { const x = await DB.get("photos", id); if (x && x.blob) PU[id] = URL.createObjectURL(x.blob); } catch (e) { } }
@@ -159,7 +164,13 @@ function viewLock() {
 
 /* ---------- 4. Navigation ---------- */
 const nav = { view: "home", pid: null, rid: null, tab: "berichte", q: "", gq: "", month: todayISO().slice(0, 7) };
-function go(view, pid, rid, mode) { nav.mode = mode || null; nav.view = view; if (pid !== undefined) nav.pid = pid; if (rid !== undefined) nav.rid = rid; render(false); window.scrollTo(0, 0); }
+function go(view, pid, rid, mode) {
+  const r0 = nav.view === "report" && S.reports.find(x => x.id === nav.rid);
+  if (r0 && !r0.locked && nav.mode !== "maengel" && !(view === "report" && rid === nav.rid)) { const n = emptyRows(r0).length;
+    if (n) { ask(n + (n === 1 ? " leere Zeile wurde hinzugefügt, aber nichts eingetragen." : " leere Zeilen wurden hinzugefügt, aber nichts eingetragen.") + " Beim Verlassen werden sie gelöscht.", "Löschen und verlassen", false).then(async ok => { if (ok) { cleanEmpty(r0); await flush(); go(view, pid, rid, mode); } }); return; } }
+  if (view !== "report") nav.from = null; go2(view, pid, rid, mode);
+}
+function go2(view, pid, rid, mode) { nav.mode = mode || null; nav.view = view; if (pid !== undefined) nav.pid = pid; if (rid !== undefined) nav.rid = rid; render(false); window.scrollTo(0, 0); }
 let renderToken = 0;
 async function render(keepScroll = true) {
   const t = ++renderToken, y = window.scrollY;
@@ -169,6 +180,7 @@ async function render(keepScroll = true) {
     else if (nav.view === "project") el = viewProject();
     else if (nav.view === "report") el = await viewReport();
     else if (nav.view === "settings") el = viewSettings();
+    else if (nav.view === "maengel") el = viewMaengelAll();
     else if (nav.view === "privacy") el = viewPrivacy();
     else el = viewHome();
   } catch (e) { console.error(e); el = h("div", { class: "notice alert" }, "Anzeigefehler: " + e.message, h("br"), h("button", { onclick: () => go("home") }, "Zur Startseite")); }
@@ -189,7 +201,7 @@ function viewHome() {
   root.append(topbar("Bautagebuch", null, S.settings.pin ? h("button", { class: "small", onclick: () => { S.locked = true; render(); } }, "Sperren") : null, gearBtn()));
   const all = openDefects();
   root.append(h("div", { class: "stats" }, h("div", { class: "stat" }, h("b", {}, String(S.projects.length)), "Baustellen"), h("div", { class: "stat" }, h("b", {}, String(S.reports.length)), "Berichte"),
-    h("div", { class: "stat" }, h("b", { style: all.length ? "color:var(--warn)" : "" }, String(all.length)), "offene Mängel")));
+    h("button", { class: "stat", style: "text-align:left;font:inherit;color:inherit;min-height:0", "aria-label": all.length + " offene Mängel anzeigen", onclick: () => go("maengel") }, h("b", { style: all.length ? "color:var(--warn)" : "" }, String(all.length)), "offene Mängel ›")));
   const d = daysSince(S.settings.lastBackup);
   if (S.reports.length && (d == null || d > 14)) root.append(h("div", { class: "notice alert" }, d == null ? "Du hast noch keine Sicherung gemacht. Die Daten liegen nur auf diesem Gerät." : "Die letzte Sicherung ist " + d + " Tage alt.", h("div", { style: "margin-top:8px" }, h("button", { class: "small primary", onclick: exportBackup }, "Jetzt sichern"))));
   const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
@@ -228,6 +240,15 @@ function editProject(p) {
       for (const k in f) p[k] = f[k].value.trim(); if (isNew) S.projects.push(p); saveP(p); flush().then(() => { m.remove(); render(); }); } }, "Speichern"))]);
   f.name.focus();
 }
+function viewMaengelAll() { // alle offenen Mängel, nach Baustelle gruppiert, je Baustelle nach Datum
+  const root = h("div"); root.append(topbar("Offene Mängel", () => go("home"), gearBtn())); const all = openDefects();
+  if (!all.length) root.append(h("div", { class: "empty" }, "Keine offenen Mängel."));
+  S.projects.slice().sort((a, b) => (a.name || "").localeCompare(b.name || "", "de")).forEach(p => { const l = all.filter(m => m.pid === p.id).sort((a, b) => a.date.localeCompare(b.date)); if (!l.length) return;
+    root.append(h("h3", { class: "gal-h" }, p.name + " (" + l.length + ")"));
+    l.forEach(m => root.append(h("button", { class: "list-item", onclick: () => { nav.from = "maengel"; go("report", p.id, m.rid, "maengel"); } }, h("span", {}, h("div", { class: "t" }, m.text),
+      h("div", { class: "muted" }, [fmtDate(m.date), m.verantw && "Verantw.: " + m.verantw, m.frist && "Frist " + fmtDate(m.frist)].filter(Boolean).join(" · "))), h("span", { class: "pill open" }, "offen")))); });
+  return root;
+}
 function viewProject() {
   const p = proj(nav.pid); if (!p) { nav.view = "home"; return viewHome(); }
   const root = h("div"); root.append(topbar(p.name, () => go("home"), iconBtn("Baustelle bearbeiten", '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>', () => editProject(p))));
@@ -244,7 +265,7 @@ function viewProject() {
   if (nav.tab === "maengel") {
     const all = defectsOf(p.id).filter(m => m.text).sort((a, b) => b.date.localeCompare(a.date)), open = all.filter(m => m.status !== "erledigt"), done = all.filter(m => m.status === "erledigt");
     if (!all.length) root.append(h("div", { class: "empty" }, "Keine Mängel erfasst."));
-    const item = (m, isDone) => h("button", { class: "list-item", onclick: () => isDone ? fixDetail(m) : go("report", p.id, m.rid, "maengel") }, h("span", {}, h("div", { class: "t" }, m.text),
+    const item = (m, isDone) => h("button", { class: "list-item", onclick: () => { nav.from = null; isDone ? fixDetail(m) : go("report", p.id, m.rid, "maengel"); } }, h("span", {}, h("div", { class: "t" }, m.text),
       h("div", { class: "muted" }, [fmtDate(m.date), m.verantw && "Verantw.: " + m.verantw, !isDone && m.frist && "Frist " + fmtDate(m.frist), isDone && m.fix && m.fix.date && "behoben am " + fmtDate(m.fix.date)].filter(Boolean).join(" · "))), h("span", { class: "pill " + (isDone ? "done" : "open") }, isDone ? "behoben" : "offen"));
     if (open.length) { root.append(h("h3", { class: "gal-h" }, "Offen (" + open.length + ")")); open.forEach(m => root.append(item(m, false))); }
     if (done.length) { root.append(h("h3", { class: "gal-h" }, "Behoben (" + done.length + ")")); done.forEach(m => root.append(item(m, true))); }
@@ -328,7 +349,7 @@ function migrate(r) { // ältere Berichte auf das neue Format bringen
   r.pruef = r.pruef || { geraet: "", netz: "TN-S", pruefer: "", rows: [] }; r.pruef.rows = r.pruef.rows || [];
   r.pruef.rows.forEach(x => { if (x.fuse !== undefined && x.lsChar === undefined) { const m = /^\s*([BCDK])\s*(\d+)/i.exec(x.fuse || ""); x.lsChar = m ? m[1].toUpperCase() : ""; x.lsIn = m ? m[2] : ""; delete x.fuse; } if (x.rcd !== undefined && x.rcdMs === undefined) { x.rcdMs = x.rcd; delete x.rcd; } });
   r.zaehler = r.zaehler || []; r.zaehler.forEach(z => { if (!EINHEITEN.includes(z.einheit)) z.einheit = "kWh"; if (z.typ === undefined) z.typ = ""; });
-  r.personal = r.personal || []; r.geraete = r.geraete || []; r.lieferungen = r.lieferungen || []; r.maengel = r.maengel || []; r.fotos = r.fotos || []; return r;
+  r.personal = r.personal || []; r.geraete = r.geraete || []; r.lieferungen = r.lieferungen || []; r.maengel = r.maengel || []; r.maengel.forEach(m => { if (!m.id) m.id = uid(); }); r.fotos = r.fotos || []; return r;
 }
 /* Messwerte grob prüfen (Obergrenzen der Auslösebereiche). Nur ein Hinweis, ersetzt keine Prüfung nach VDE. */
 function evalRow(x) {
@@ -463,12 +484,12 @@ function viewReport2(r, p, root, u) {
 
   root.append(sec("sign", "Unterschriften", r.signBL ? "unterschrieben" : "", h("div", {}, sigField(r, "signBL", "Obermonteur"))));
   root.append(h("div", { class: "bar" }, h("div", { class: "in" }, h("button", { onclick: () => pdfReport(r, p) }, "PDF"),
-    h("button", { class: "primary", onclick: async () => { if (!r.signBL) { S.open.sign = true; render(); return toast("Bitte zuerst als Obermonteur unterschreiben"); } if (await ask("Bericht abschließen? Danach sind keine Änderungen mehr möglich, bis du die Bearbeitung wieder aktivierst.", "Abschließen", false)) { r.locked = true; r.lockedAt = new Date().toISOString(); saveR(r); render(); } } }, "Abschließen"),
+    h("button", { class: "primary", onclick: async () => { if (!r.signBL) { S.open.sign = true; render(); return toast("Bitte zuerst als Obermonteur unterschreiben"); } if (await ask("Bericht abschließen? Danach sind keine Änderungen mehr möglich, bis du die Bearbeitung wieder aktivierst.", "Abschließen", false)) { cleanEmpty(r); r.locked = true; r.lockedAt = new Date().toISOString(); saveR(r); render(); } } }, "Abschließen"),
     h("button", { class: "danger", "aria-label": "Bericht löschen", onclick: async () => { if (await ask("Diesen Bericht mit allen Fotos endgültig löschen?")) { await deleteReport(r); go("project", p.id); } } }, "Löschen"))));
   return root;
 }
 function viewDocument(r, p, root, mm) { // abgeschlossener Bericht: sieht aus wie ein Dokument. mm = geöffnet aus dem Mängel-Tab
-  root.append(topbar(fmtDate(r.date), () => go("project", p.id), r.locked ? h("span", { class: "pill lock" }, "abgeschlossen") : null));
+  root.append(topbar(fmtDate(r.date), () => nav.from === "maengel" ? go("maengel") : go("project", p.id), r.locked ? h("span", { class: "pill lock" }, "abgeschlossen") : null));
   const doc = h("article", { class: "doc" }); doc.innerHTML = reportHTML(r, p); doc.querySelectorAll("img[data-fid]").forEach(im => { im.style.cursor = "zoom-in"; im.addEventListener("click", () => viewPhoto({ id: im.dataset.fid })); }); root.append(doc);
   if (mm) root.append(h("div", { class: "bar" }, h("div", { class: "in" }, h("button", { class: "primary", onclick: () => fixDialog(r, p) }, "Mängel beheben" + (openCount(r) ? " (" + openCount(r) + " offen)" : "")))));
   else root.append(h("div", { class: "bar" }, h("div", { class: "in" }, h("button", { class: "primary", onclick: () => pdfReport(r, p) }, "PDF"),
@@ -503,7 +524,10 @@ async function fixDetail(mg) { // behobener Mangel: Notiz, Fotos, Unterschriften
   m = modal([h("h2", { style: "margin-bottom:6px" }, "Behobener Mangel"), h("p", { style: "font-weight:700;margin:0 0 6px" }, mg.text), h("p", { class: "muted", style: "font-size:13px;margin:0 0 10px" }, "Gemeldet im Bericht vom " + fmtDate(mg.date) + (f.date ? " · behoben am " + fmtDate(f.date) : "")),
     h("label", {}, "Behebung"), h("p", { style: "white-space:pre-line;margin:4px 0 10px" }, f.note || "–"), (f.fotos || []).length ? h("div", { class: "gal" }, ...f.fotos.map(id => h("button", { class: "gal-i", type: "button", "aria-label": "Foto ansehen", onclick: () => viewPhoto({ id }) }, h("img", { src: PU[id] || "", alt: "Foto der Behebung" })))) : null,
     h("div", { class: "grid", style: "margin-top:12px" }, ...[["signF", "nameF", firmLabel()], ["signK", "nameK", "Kunde"]].map(([k, n, lab]) => h("div", {}, h("label", {}, lab), h("div", { class: "sigprev" }, f[k] ? h("img", { src: f[k], alt: "Unterschrift " + lab }) : "–"), h("div", { class: "muted", style: "font-size:13px" }, [f[n], f[k + "At"] && fmtDT(f[k + "At"])].filter(Boolean).join(" · "))))),
-    h("div", { class: "acts" }, h("button", { class: "primary", onclick: () => m.remove() }, "Schließen"))], true);
+    h("div", { class: "acts" }, h("button", { class: "danger", onclick: async () => { if (!(await ask("Behebung löschen? Der Mangel ist danach wieder offen und kann neu behoben werden, mit neuen Unterschriften.", "Behebung löschen"))) return;
+      for (const id of f.fotos || []) { try { await DB.del("photos", id); } catch (e) { } if (PU[id]) { URL.revokeObjectURL(PU[id]); delete PU[id]; } }
+      const rr = S.reports.find(x => (x.maengel || []).some(y => y.id === mg.id)), real = rr && rr.maengel.find(y => y.id === mg.id); if (real) { delete real.fix; real.status = "offen"; saveR(rr); await flush(); }
+      m.remove(); render(); toast("Behebung gelöscht. Der Mangel ist wieder offen."); } }, "Behebung löschen"), h("button", { class: "primary", onclick: () => m.remove() }, "Schließen"))], true);
 }
 function copyPrev(r, p, what) {
   const has = x => (x[what] || []).some(e => e.name), prev = reportsOf(p.id).find(x => x.id !== r.id && x.date < r.date && has(x)) || reportsOf(p.id).find(x => x.id !== r.id && has(x));
@@ -643,9 +667,9 @@ async function jpegFromData(dataUrl, maxW) { // PNG oder JPEG-Adresse in ein JPE
   return jpegFromBlob(await new Promise(r => c.toBlob(r, "image/jpeg", 0.9)));
 }
 async function buildReportPdf(r, p) {
-  const d = new PdfDoc(), s = S.settings, pr = r.pruef || { rows: [] }; d.cur.ops.length = 0;
-  if (s.logo) { try { const im = await jpegFromData(s.logo, 400), h = 30, w = Math.min(120, h * im.w / im.h); d.image(im, d.W - d.M - w, d.M - 4, w, w * im.h / im.w); } catch (e) { } }
-  d.para("Bautagesbericht", 20, { bold: true, after: 3 }); d.line(d.M, d.y, d.W - d.M, d.y, 2, "0.83 0.34 0.04 RG"); d.y += 8;
+  const d = new PdfDoc(), s = S.settings, pr = r.pruef || { rows: [] }; d.cur.ops.length = 0; let logoBottom = 0;
+  if (s.logo) { try { const im = await jpegFromData(s.logo, 400), h = 38, w = Math.min(150, h * im.w / im.h); d.image(im, d.W - d.M - w, d.M - 4, w, w * im.h / im.w); logoBottom = d.M - 4 + w * im.h / im.w + 4; } catch (e) { } }
+  d.para("Bautagesbericht", 20, { bold: true, after: 3 }); d.y = Math.max(d.y, logoBottom); d.line(d.M, d.y, d.W - d.M, d.y, 2, "0.83 0.34 0.04 RG"); d.y += 8;
   d.para(p.name, 11, { bold: true, after: 1 }); d.para([p.adresse, p.auftraggeber && "Auftraggeber: " + p.auftraggeber, p.bauleiter && "Bauleiter: " + p.bauleiter, s.firma].filter(Boolean).join("  ·  "), 9, { gray: 0.3, after: 6 });
   const hid = k => !NOHIDE.includes(k) && (r.hidden || {})[k];
   d.table([0.2, 0.3, 0.2, 0.3], null, hid("wetter") ? [["Datum", fmtDate(r.date), "", ""]] : [["Datum", fmtDate(r.date), "Arbeitszeit", (r.von || "") + " – " + (r.bis || "")], ["Wetter", wLabel(r.weather) || "–", "Wind", r.weather.wind || "–"]], 9);
