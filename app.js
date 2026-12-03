@@ -7,7 +7,7 @@
    5. Ansichten (Start, Baustelle, Bericht, Einstellungen)   6. Fotos, Unterschrift
    7. Wetter, Diktat   8. Export, Druck, Sicherung   9. Start
    ============================================================================ */
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 const $app = document.getElementById("app");
 
 /* ---------- 1. Hilfsfunktionen ---------- */
@@ -299,14 +299,14 @@ function viewStats(p) {
 const WEATHER = ["Sonnig", "Heiter", "Bewölkt", "Regen", "Schauer", "Gewitter", "Schnee", "Frost", "Nebel", "Sturm"];
 const TAGS = ["Fortschritt", "Mangel", "Aufmaß", "Sonstiges"];
 const NETZ = ["TN-S", "TN-C", "TN-C-S", "TT", "IT"], FI_ART = ["RCCB", "RCBO", "PRCD", "MRCD"], FI_TYP = ["A", "B", "B+", "F"], LS_CHAR = ["B", "C", "D", "K"];
-const ZART = { Strom: "kWh", Sonstiges: "kWh" }, EINHEITEN = ["Wh", "kWh", "MWh"], LIEF_EINH = ["Stk.", "m", "Rolle", "Pack", "Set", "Paar", "Karton", "kg", "l"];
+const EINHEITEN = ["Wh", "kWh", "MWh"], LIEF_EINH = ["Stk.", "m", "Rolle", "Pack", "Set", "Paar", "Karton", "kg", "l"];
 const GERAETE_DEF = ["Bohrhammer", "Akku-Schrauber", "Schlitzfräse", "Kernbohrmaschine", "Stemmhammer", "Leiter", "Rollgerüst", "Hubarbeitsbühne", "Kabeltrommel", "Baustrahler", "Messgerät", "Kabeleinziehgerät", "Pressgerät", "Staubsauger"];
 const LEITUNG_DEF = ["NYM-J 3x1,5", "NYM-J 3x2,5", "NYM-J 5x1,5", "NYM-J 5x2,5", "NYM-J 5x4", "NYM-J 5x6", "NYM-J 5x10", "NYY-J 5x16", "NYY-J 5x25", "H07V-K 1,5", "H07V-K 2,5", "H07V-K 16"];
-const DEFAULT_TAETIGKEITEN = ["Kabel verlegt (NYM)", "Leerrohre verlegt", "Schlitze gestemmt", "Schlitze verschlossen / verputzt", "Kernbohrung / Durchbruch gesetzt", "Geräteeinbaudosen gesetzt", "Abzweigdosen gesetzt",
+const DEFAULT_TAETIGKEITEN = ["Kabel verlegt", "Leerrohre verlegt", "Schlitze gestemmt", "Schlitze verschlossen / verputzt", "Kernbohrung / Durchbruch gesetzt", "Geräteeinbaudosen gesetzt", "Abzweigdosen gesetzt",
   "Kabeltrasse / Kabelrinne montiert", "Brandschott gesetzt", "Leitungen eingezogen", "Leitungen abgesetzt und aufgelegt", "Zählerschrank montiert", "Zählerplatz verdrahtet", "Unterverteiler montiert", "Verteiler verdrahtet", "Verteiler beschriftet",
   "Potentialausgleich installiert", "Fundamenterder / Erdung angeschlossen", "Schalter montiert", "Steckdosen montiert", "Leuchten montiert", "Außenleuchten montiert", "Bewegungsmelder installiert", "Netzwerkdosen / Datenleitung installiert",
   "Antennen- / TV-Dosen montiert", "Klingel / Türsprechanlage installiert", "Rauchmelder montiert", "Herdanschluss hergestellt", "Geräteanschluss hergestellt", "Wallbox installiert", "PV-Anlage / Wechselrichter angeschlossen", "KNX / Smart-Home programmiert",
-  "Sichtprüfung durchgeführt", "Messungen nach VDE 0100-600 durchgeführt", "Prüfprotokoll erstellt", "Fehlersuche durchgeführt", "Aufmaß genommen", "Material gerichtet", "Baustelle aufgeräumt", "Einweisung / Übergabe"];
+  "Sichtprüfung durchgeführt", "Messungen nach VDE 0100-600 durchgeführt", "Messungen durchgeführt nach DIN VDE 0105-100", "Prüfprotokoll erstellt", "Fehlersuche durchgeführt", "Aufmaß genommen", "Material gerichtet", "Baustelle aufgeräumt", "Einweisung / Übergabe"];
 function wLabel(w) { if (!w) return ""; return [w.cond, (w.tmin !== "" || w.tmax !== "") ? [w.tmin, w.tmax].filter(x => x !== "").join(" bis ") + " °C" : ""].filter(Boolean).join(", "); }
 const leistungenList = r => (Array.isArray(r.leistungen) ? r.leistungen : []).map(x => (x.text || "").trim()).filter(Boolean);
 function deviceText(x) {
@@ -319,7 +319,7 @@ function migrate(r) { // ältere Berichte auf das neue Format bringen
   if (!Array.isArray(r.leistungen)) r.leistungen = [];
   r.pruef = r.pruef || { geraet: "", netz: "TN-S", pruefer: "", rows: [] }; r.pruef.rows = r.pruef.rows || [];
   r.pruef.rows.forEach(x => { if (x.fuse !== undefined && x.lsChar === undefined) { const m = /^\s*([BCDK])\s*(\d+)/i.exec(x.fuse || ""); x.lsChar = m ? m[1].toUpperCase() : ""; x.lsIn = m ? m[2] : ""; delete x.fuse; } if (x.rcd !== undefined && x.rcdMs === undefined) { x.rcdMs = x.rcd; delete x.rcd; } });
-  r.zaehler = r.zaehler || []; r.zaehler.forEach(z => { if (!EINHEITEN.includes(z.einheit)) z.einheit = "kWh"; if (!ZART[z.art]) z.art = "Strom"; });
+  r.zaehler = r.zaehler || []; r.zaehler.forEach(z => { if (!EINHEITEN.includes(z.einheit)) z.einheit = "kWh"; if (z.typ === undefined) z.typ = ""; });
   r.personal = r.personal || []; r.geraete = r.geraete || []; r.lieferungen = r.lieferungen || []; r.maengel = r.maengel || []; r.fotos = r.fotos || []; return r;
 }
 /* Messwerte grob prüfen (Obergrenzen der Auslösebereiche). Nur ein Hinweis, ersetzt keine Prüfung nach VDE. */
@@ -387,16 +387,15 @@ async function viewReport() {
     lei.append(h("div", { class: "row" }, h("div", { class: "grow" }, t), r.leistungen.length > 1 ? del(r.leistungen, i) : null)); });
   root.append(sec("leistungen", "Ausgeführte Leistungen", leistungenList(r).length || "", h("div", {}, lei, add(r.leistungen, { text: "" }, "+ Tätigkeit"), h("p", { class: "muted", style: "font-size:13px" }, "Neue Tätigkeiten merkt sich die App nur auf diesem Gerät."), S.settings.diktat && SR ? h("div", {}, h("p", { class: "muted", style: "font-size:13px;margin:6px 0 4px" }, "Diktat fügt eine neue Tätigkeit hinzu:"), micAdd(r)) : null)));
 
-  const lie = h("div"); r.lieferungen.forEach((x, i) => lie.append(h("div", { class: "mrow" }, h("div", {}, h("label", {}, "Material / Lieferung"), inp(x, "text", { "aria-label": "Lieferung" })),
+  const lie = h("div"); r.lieferungen.forEach((x, i) => lie.append(h("div", { class: "mrow" }, h("div", {}, h("label", {}, "Material"), inp(x, "text", { "aria-label": "Material" })),
     h("div", { class: "grid", style: "margin-top:8px" }, fld("Menge", inp(x, "menge", { type: "number", inputmode: "decimal", step: "any", "aria-label": "Menge" }), ""), fld("Einheit", sel(x, "einheit", LIEF_EINH, "Einheit", "—"), "")),
     h("div", { style: "margin-top:8px" }, h("label", {}, "Lieferschein-Nr."), inp(x, "nr", { "aria-label": "Lieferscheinnummer" })), h("div", { style: "margin-top:8px" }, del(r.lieferungen, i)))));
-  root.append(sec("lieferungen", "Lieferungen", r.lieferungen.length || "", h("div", {}, lie, empty(r.lieferungen, "Keine Lieferungen."), add(r.lieferungen, { text: "", menge: "", einheit: "Stk.", nr: "" }, "+ Lieferung"))));
+  root.append(sec("lieferungen", "Material", r.lieferungen.length || "", h("div", {}, lie, empty(r.lieferungen, "Kein Material eingetragen."), add(r.lieferungen, { text: "", menge: "", einheit: "Stk.", nr: "" }, "+ Material"))));
 
   const zae = h("div"); r.zaehler.forEach((x, i) => { const warn = h("div", { class: "warn-text" }, ""), chk = () => { warn.textContent = zaehlerOk(x.nr) ? "" : "Zählernummern haben meist 8 bis 14 Ziffern. Bitte prüfen."; };
-    const art = sel(x, "art", Object.keys(ZART), "Art"), nr = inp(x, "nr", { inputmode: "numeric", autocomplete: "off", "aria-label": "Zählernummer" }), ein = sel(x, "einheit", EINHEITEN, "Einheit", "—"); nr.addEventListener("input", chk); chk();
-    art.addEventListener("change", () => { x.einheit = ZART[x.art] || ""; ein.value = x.einheit; saveR(r); });
-    zae.append(h("div", { class: "mrow" }, h("div", { class: "grid" }, fld("Art", art, ""), fld("Zählernummer", nr, "")), warn, h("div", { class: "grid", style: "margin-top:8px" }, fld("Zählerstand", inp(x, "stand", { inputmode: "decimal", "aria-label": "Zählerstand" }), ""), fld("Einheit", ein, "")), h("div", { style: "margin-top:8px" }, del(r.zaehler, i)))); });
-  root.append(sec("zaehler", "Zählerstände", r.zaehler.length || "", h("div", {}, zae, empty(r.zaehler, "Keine Zählerstände."), add(r.zaehler, { art: "Strom", nr: "", stand: "", einheit: "kWh" }, "+ Zählerstand"))));
+    const nr = inp(x, "nr", { inputmode: "numeric", autocomplete: "off", "aria-label": "Zählernummer" }), ein = sel(x, "einheit", EINHEITEN, "Einheit", "—"); nr.addEventListener("input", chk); chk();
+    zae.append(h("div", { class: "mrow" }, h("div", { class: "grid" }, fld("Zählernummer", nr, ""), fld("Zählertyp", inp(x, "typ", { "aria-label": "Zählertyp", placeholder: "z. B. Zweirichtung" }), "")), warn, h("div", { class: "grid", style: "margin-top:8px" }, fld("Zählerstand", inp(x, "stand", { inputmode: "decimal", "aria-label": "Zählerstand" }), ""), fld("Einheit", ein, "")), h("div", { style: "margin-top:8px" }, del(r.zaehler, i)))); });
+  root.append(sec("zaehler", "Zählerstände", r.zaehler.length || "", h("div", {}, zae, empty(r.zaehler, "Keine Zählerstände."), add(r.zaehler, { typ: "", nr: "", stand: "", einheit: "kWh" }, "+ Zählerstand"))));
   return viewReport2(r, p, root, { sec, bind, inp, sel, del, add, empty, fld });
 }
 function viewReport2(r, p, root, u) {
@@ -499,15 +498,17 @@ async function fetchWeather(r) {
   }, err => toast("Standort nicht verfügbar: " + err.message), { timeout: 12000, maximumAge: 600000 });
 }
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null;
-function dictate(onText) { // ein Satz pro Antippen. Das Diktat endet von selbst nach einer Pause
-  const b = h("button", { class: "small", type: "button" }, "Diktieren"), reset = () => { rec = null; b.textContent = "Diktieren"; };
-  b.addEventListener("click", () => {
-    if (rec) { try { rec.stop(); } catch (e) { } return; }
-    const x = new SR(); rec = x; x.lang = "de-DE"; x.continuous = false; x.interimResults = false; x.maxAlternatives = 1;
-    x.onresult = e => { const t = [...e.results].map(q => q[0].transcript).join(" ").trim(); if (t) onText(t); };
-    x.onerror = ev => { if (ev.error === "no-speech") toast("Nichts verstanden. Bitte nochmal."); else if (ev.error !== "aborted") toast("Diktat nicht möglich: " + ev.error); };
-    x.onend = reset; b.textContent = "Zuhören … (antippen = Stopp)"; try { x.start(); } catch (e) { reset(); }
-  });
+function dictate(onText, onDone) { // läuft, bis du auf Stopp tippst. Pausen beenden das Diktat nicht
+  const b = h("button", { class: "small", type: "button" }, "Diktieren"); let active = false, n = 0, x = null, fails = 0;
+  const label = () => { b.textContent = active ? "Stopp (" + n + " Sätze)" : "Diktieren"; };
+  const finish = () => { active = false; rec = null; x = null; label(); document.removeEventListener("visibilitychange", vis); if (onDone) onDone(n); };
+  const vis = () => { if (document.visibilityState === "hidden" && active) { active = false; try { x.stop(); } catch (e) { } } };
+  const start = () => { x = new SR(); rec = x; x.lang = "de-DE"; x.continuous = true; x.interimResults = false; x.maxAlternatives = 1;
+    x.onresult = e => { fails = 0; for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) { const t = e.results[i][0].transcript.trim(); if (t) { n++; label(); onText(t); } } };
+    x.onerror = ev => { if (ev.error === "no-speech" || ev.error === "aborted") return; active = false; toast("Diktat nicht möglich: " + ev.error); };
+    x.onend = () => { if (active && fails++ < 6) setTimeout(() => { if (active) { try { start(); } catch (e) { finish(); } } }, 200); else finish(); }; // iOS beendet die Aufnahme zwischendurch: einfach neu starten
+    x.start(); };
+  b.addEventListener("click", () => { if (active) { active = false; try { x.stop(); } catch (e) { finish(); } return; } active = true; n = 0; fails = 0; document.addEventListener("visibilitychange", vis); label(); try { start(); } catch (e) { finish(); } });
   return b;
 }
 const micBtn = (t, obj, key, r) => dictate(txt => { obj[key] = (obj[key] ? obj[key].replace(/\s*$/, " ") : "") + txt; t.value = obj[key]; saveR(r); });
@@ -585,8 +586,8 @@ async function buildReportPdf(r, p) {
   d.section("Personal"); d.bullets((r.personal || []).filter(x => x.name).map(x => x.name + (x.firma ? " (" + x.firma + ")" : "") + (x.std ? " – " + x.std + " Std." : "")));
   d.section("Geräte und Maschinen"); d.bullets((r.geraete || []).filter(x => x.name).map(x => x.name + (x.std ? " – " + x.std + " Std." : "")));
   d.section("Ausgeführte Leistungen"); d.bullets(leistungenList(r));
-  d.section("Lieferungen"); d.bullets((r.lieferungen || []).filter(x => x.text).map(x => x.text + (x.menge ? " – " + x.menge + " " + (x.einheit || "") : "") + (x.nr ? " – Lieferschein " + x.nr : "")));
-  const zs = (r.zaehler || []).filter(x => x.nr || x.stand); if (zs.length) { d.section("Zählerstände"); d.table([0.18, 0.42, 0.4], ["Art", "Zählernummer", "Stand"], zs.map(x => [x.art, x.nr, (x.stand || "") + " " + (x.einheit || "")]), 9); }
+  d.section("Material"); d.bullets((r.lieferungen || []).filter(x => x.text).map(x => x.text + (x.menge ? " – " + x.menge + " " + (x.einheit || "") : "") + (x.nr ? " – Lieferschein " + x.nr : "")));
+  const zs = (r.zaehler || []).filter(x => x.nr || x.stand); if (zs.length) { d.section("Zählerstände"); d.table([0.42, 0.28, 0.3], ["Zählernummer", "Zählertyp", "Stand"], zs.map(x => [x.nr, x.typ, (x.stand || "") + " " + (x.einheit || "")]), 9); }
   if (pr.rows.length) { d.section("Messprotokoll"); d.para("Messgerät: " + (pr.geraet || "–") + "   ·   Netzform: " + (pr.netz || "–") + "   ·   Prüfer: " + (pr.pruefer || "–") + (pr.anlage || pr.ort ? "\nAnlage: " + (pr.anlage || "–") + "   ·   Ort: " + (pr.ort || "–") : ""), 9, { after: 4 });
     d.table([0.13, 0.13, 0.17, 0.12, 0.09, 0.09, 0.09, 0.08, 0.1], ["Stromkreis", "Leitung", "FI / LS", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"],
       pr.rows.map(x => { const e = evalRow(x); return [[x.kreis, x.bez].filter(Boolean).join(" "), x.leitung, deviceText(x), x.rpe, x.riso, x.rcdMs, x.rcdMa, x.zs, !e.any ? "" : e.issues.length ? e.issues.join("; ") : "i. O."]; }), 7.5); }
@@ -656,12 +657,12 @@ function excelSheets() {
   const pn = id => (proj(id) || {}).name || "", rs = S.reports.slice().sort((a, b) => pn(a.projectId).localeCompare(pn(b.projectId)) || a.date.localeCompare(b.date));
   const hrs = r => (r.personal || []).reduce((a, x) => a + (num(x.std) || 0), 0), over = [["Baustelle", "Datum", "Wetter", "Beginn", "Ende", "Personenstunden", "Leistungen", "Anmerkungen", "Anordnungen", "Mängel offen", "Fotos", "Abgeschlossen"]];
   const pers = [["Baustelle", "Datum", "Name", "Firma / Gewerk", "Stunden"]], mess = [["Baustelle", "Datum", "Anlage", "Ort", "Kreis", "Bezeichnung", "Leitung", "FI Art", "FI Typ", "FI Nennstrom A", "FI Fehlerstrom mA", "LS Charakteristik", "LS Nennstrom A", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"]];
-  const mang = [["Baustelle", "Datum", "Mangel", "Verantwortlich", "Frist", "Status"]], zae = [["Baustelle", "Datum", "Art", "Zählernummer", "Stand", "Einheit"]];
+  const mang = [["Baustelle", "Datum", "Mangel", "Verantwortlich", "Frist", "Status"]], zae = [["Baustelle", "Datum", "Zählertyp", "Zählernummer", "Stand", "Einheit"]];
   rs.forEach(r => { const P = pn(r.projectId);
     over.push([P, r.date, wLabel(r.weather), r.von, r.bis, hrs(r), leistungenList(r).join("; "), r.besonderes, r.anordnungen, (r.maengel || []).filter(m => m.status !== "erledigt").length, (r.fotos || []).length, r.locked ? "ja" : "nein"]);
     (r.personal || []).forEach(x => pers.push([P, r.date, x.name, x.firma, num(x.std) == null ? x.std : num(x.std)]));
     ((r.pruef || {}).rows || []).forEach(x => { const e = evalRow(x), n = k => num(x[k]) == null ? x[k] : num(x[k]); mess.push([P, r.date, (r.pruef || {}).anlage, (r.pruef || {}).ort, x.kreis, x.bez, x.leitung, x.fiArt, x.fiTyp, n("fiIn"), n("fiIdn"), x.lsChar, n("lsIn"), n("rpe"), n("riso"), n("rcdMs"), n("rcdMa"), n("zs"), e.issues.join("; ")]); });
-    (r.maengel || []).forEach(m => mang.push([P, r.date, m.text, m.verantw, m.frist, m.status])); (r.zaehler || []).forEach(z => zae.push([P, r.date, z.art, z.nr, num(z.stand) == null ? z.stand : num(z.stand), z.einheit]));
+    (r.maengel || []).forEach(m => mang.push([P, r.date, m.text, m.verantw, m.frist, m.status])); (r.zaehler || []).forEach(z => zae.push([P, r.date, z.typ, z.nr, num(z.stand) == null ? z.stand : num(z.stand), z.einheit]));
   });
   return [{ name: "Berichte", rows: over }, { name: "Personal", rows: pers }, { name: "Messwerte", rows: mess }, { name: "Mängel", rows: mang }, { name: "Zählerstände", rows: zae }];
 }
@@ -740,22 +741,26 @@ function sigFull(r, key, label) {
       h("button", { class: "primary", onclick: () => { if (!dirty || !strokes.length) return toast("Bitte erst unterschreiben"); r[key] = cv.toDataURL("image/png"); r[key + "At"] = new Date().toISOString(); saveR(r); close(); render(); } }, "Bestätigen")));
   document.body.append(ov); document.body.style.overflow = "hidden"; addEventListener("resize", size); size();
 }
-async function viewPhoto(f) { // einziger Ort, an dem gezoomt werden darf (zwei Finger, Doppeltipp, Ziehen)
-  let sc = 1, tx = 0, ty = 0; const img = h("img", { src: PU[f.id], alt: f.note || "Foto", draggable: "false" }), stage = h("div", { class: "stage" }, img), pts = new Map(); let d0 = 0, s0 = 1, last = null, lastTap = 0;
-  const apply = () => { img.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + sc + ")"; };
-  const clamp = () => { if (sc <= 1) { sc = 1; tx = 0; ty = 0; } };
-  stage.addEventListener("pointerdown", e => { stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 2) { const [a, b] = [...pts.values()]; d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); s0 = sc; } last = [e.clientX, e.clientY];
-    if (pts.size === 1) { const t = Date.now(); if (t - lastTap < 300) { sc = sc > 1 ? 1 : 2.5; clamp(); apply(); } lastTap = t; } });
+async function viewPhoto(f) { // einziger Ort, an dem gezoomt werden darf. Das Bild kann nie aus dem Sichtfeld geschoben werden.
+  let sc = 1, tx = 0, ty = 0, lastTap = 0, d0 = 0, s0 = 1, last = null; const pts = new Map(), img = h("img", { src: PU[f.id], alt: f.note || "Foto", draggable: "false" }), stage = h("div", { class: "stage" }, img);
+  const geo = () => { const sw = stage.clientWidth, sh = stage.clientHeight, iw = img.clientWidth, ih = img.clientHeight; return { sw, sh, iw, ih, l0: (sw - iw) / 2, t0: (sh - ih) / 2 }; };
+  const apply = () => { const g = geo(); if (sc <= 1) { sc = 1; tx = 0; ty = 0; } else { const w = g.iw * sc, hh = g.ih * sc;
+      tx = w > g.sw ? Math.min(-g.l0, Math.max(g.sw - w - g.l0, tx)) : (g.sw - w) / 2 - g.l0; ty = hh > g.sh ? Math.min(-g.t0, Math.max(g.sh - hh - g.t0, ty)) : (g.sh - hh) / 2 - g.t0; }
+    img.style.transform = "translate3d(" + tx + "px," + ty + "px,0) scale(" + sc + ")"; };
+  const zoomTo = (ns, cx, cy) => { const g = geo(), b = stage.getBoundingClientRect(), px = cx - b.left - g.l0, py = cy - b.top - g.t0; ns = Math.min(8, Math.max(1, ns)); tx = px - (px - tx) * ns / sc; ty = py - (py - ty) * ns / sc; sc = ns; apply(); };
+  stage.addEventListener("pointerdown", e => { stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); last = [e.clientX, e.clientY];
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); s0 = sc; }
+    else if (pts.size === 1) { const t = Date.now(); if (t - lastTap < 300) zoomTo(sc > 1 ? 1 : 2.5, e.clientX, e.clientY); lastTap = t; } });
   stage.addEventListener("pointermove", e => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pts.size === 2) { const [a, b] = [...pts.values()]; sc = Math.min(8, Math.max(1, s0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / (d0 || 1))); clamp(); apply(); }
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; zoomTo(s0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / (d0 || 1), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); }
     else if (sc > 1 && last) { tx += e.clientX - last[0]; ty += e.clientY - last[1]; apply(); } last = [e.clientX, e.clientY]; });
-  const up = e => { pts.delete(e.pointerId); last = null; }; stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
+  const up = e => { pts.delete(e.pointerId); last = null; if (pts.size === 1) last = [...pts.values()][0]; }; stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
   const close = () => { ov.remove(); document.body.style.overflow = ""; };
   const ov = h("div", { class: "fs photo", role: "dialog", "aria-modal": "true", "aria-label": "Foto" }, stage, f.note ? h("p", { style: "color:#fff;padding:0 12px;margin:6px 0" }, f.note) : null, h("div", { class: "acts" }, h("button", { class: "primary", onclick: close }, "Schließen")));
   document.body.append(ov); document.body.style.overflow = "hidden";
 }
-function micAdd(r) { // Diktat: Ergebnis wird als neue Tätigkeit eingetragen
-  return dictate(v => { const e = r.leistungen.find(x => !x.text); if (e) e.text = v; else r.leistungen.push({ id: uid(), text: v }); saveR(r); render(); });
+function micAdd(r) { // Diktat: jeder erkannte Satz wird eine neue Tätigkeit. Eingetragen wird beim Stopp.
+  const got = []; return dictate(v => got.push(v), () => { if (!got.length) return; got.splice(0).forEach(v => { const e = r.leistungen.find(x => !x.text); if (e) e.text = v; else r.leistungen.push({ id: uid(), text: v }); }); saveR(r); render(); });
 }
 /* ---------- 8b. Dokument-Ansicht und PDF ---------- */
 function reportHTML(r, p) { // Dokumentansicht. Fotos und Unterschriften bleiben auf dem Gerät (blob:/data:)
@@ -765,8 +770,8 @@ function reportHTML(r, p) { // Dokumentansicht. Fotos und Unterschriften bleiben
   const s = S.settings, pr = r.pruef || { rows: [] }, le = leistungenList(r);
   return (s.logo ? '<img class="logo" src="' + s.logo + '" alt="">' : "") + "<h1>Bautagesbericht</h1><p><b>" + esc(p.name) + "</b><br>" + esc([p.adresse, p.auftraggeber && "Auftraggeber: " + p.auftraggeber, p.bauleiter && "Bauleiter: " + p.bauleiter, s.firma].filter(Boolean).join(" · ")) + "</p>" +
     "<table><tr><th>Datum</th><td>" + esc(fmtDate(r.date)) + "</td><th>Arbeitszeit</th><td>" + esc(r.von) + " – " + esc(r.bis) + "</td></tr><tr><th>Wetter</th><td>" + esc(wLabel(r.weather) || "–") + "</td><th>Wind</th><td>" + esc(r.weather.wind || "–") + "</td></tr></table>" +
-    "<h2>Personal</h2>" + li(r.personal) + "<h2>Geräte und Maschinen</h2>" + li(r.geraete) + "<h2>Ausgeführte Leistungen</h2>" + (le.length ? "<ul>" + le.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "<p class=m>–</p>") + "<h2>Lieferungen</h2>" + li(r.lieferungen) +
-    ((r.zaehler || []).some(x => x.nr || x.stand) ? "<h2>Zählerstände</h2>" + tbl(["Art", "Zähler-Nr.", "Stand"], r.zaehler.filter(x => x.nr || x.stand).map(x => [x.art, x.nr, (x.stand || "") + (x.einheit ? " " + x.einheit : "")])) : "") +
+    "<h2>Personal</h2>" + li(r.personal) + "<h2>Geräte und Maschinen</h2>" + li(r.geraete) + "<h2>Ausgeführte Leistungen</h2>" + (le.length ? "<ul>" + le.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "<p class=m>–</p>") + "<h2>Material</h2>" + li(r.lieferungen) +
+    ((r.zaehler || []).some(x => x.nr || x.stand) ? "<h2>Zählerstände</h2>" + tbl(["Zähler-Nr.", "Zählertyp", "Stand"], r.zaehler.filter(x => x.nr || x.stand).map(x => [x.nr, x.typ, (x.stand || "") + (x.einheit ? " " + x.einheit : "")])) : "") +
     (pr.rows.length ? "<h2>Messprotokoll</h2><p>Messgerät: " + esc(pr.geraet || "–") + " · Netzform: " + esc(pr.netz || "–") + " · Prüfer: " + esc(pr.pruefer || "–") + (pr.anlage || pr.ort ? "<br>Anlage: " + esc(pr.anlage || "–") + " · Ort: " + esc(pr.ort || "–") : "") + "</p>" + tbl(["Kreis", "Schutz", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"], pr.rows.map(x => { const e = evalRow(x); return [[x.kreis, x.bez, x.leitung].filter(Boolean).join(" · "), deviceText(x), x.rpe, x.riso, x.rcdMs, x.rcdMa, x.zs, !e.any ? "" : e.issues.length ? e.issues.join(", ") : "i. O."]; })) : "") +
     "<h2>Anmerkungen</h2>" + txt(r.besonderes) + "<h2>Anordnungen und Absprachen</h2>" + txt(r.anordnungen) +
     "<h2>Mängel und offene Punkte</h2>" + tbl(["Mangel", "Verantwortlich", "Frist", "Status"], (r.maengel || []).filter(m => m.text).map(m => [m.text, m.verantw, m.frist ? fmtDate(m.frist) : "", m.status])) +
@@ -778,9 +783,9 @@ async function pdfReport(r, p) { // echte PDF-Datei. Auf dem iPhone öffnet sich
   try { await flush(); toast("PDF wird erstellt …"); const blob = await buildReportPdf(r, p); await saveFile("Bautagebuch " + r.date + " " + safeName(p.name) + ".pdf", blob); } catch (e) { console.error(e); toast("PDF fehlgeschlagen: " + e.message); }
 }
 function exportCSV(p) {
-  const rows = [["Datum", "Wetter", "Arbeitsbeginn", "Arbeitsende", "Personal (Std.)", "Personenstunden", "Geräte", "Leistungen", "Lieferungen", "Zählerstände", "Anmerkungen", "Anordnungen", "Mängel offen", "Mängel gesamt", "Fotos", "Abgeschlossen"]];
+  const rows = [["Datum", "Wetter", "Arbeitsbeginn", "Arbeitsende", "Personal (Std.)", "Personenstunden", "Geräte", "Leistungen", "Material", "Zählerstände", "Anmerkungen", "Anordnungen", "Mängel offen", "Mängel gesamt", "Fotos", "Abgeschlossen"]];
   reportsOf(p.id).slice().reverse().forEach(r => rows.push([r.date, wLabel(r.weather), r.von, r.bis, (r.personal || []).map(x => x.name + " " + (x.std || "")).join(", "), (r.personal || []).reduce((a, x) => a + (num(x.std) || 0), 0), (r.geraete || []).map(x => x.name).join(", "), leistungenList(r).join("; "),
-    (r.lieferungen || []).map(x => x.text + (x.nr ? " LS " + x.nr : "")).join(", "), (r.zaehler || []).map(x => x.art + " " + x.nr + ": " + x.stand + " " + (x.einheit || "")).join(", "), r.besonderes, r.anordnungen, (r.maengel || []).filter(m => m.status !== "erledigt").length, (r.maengel || []).length, (r.fotos || []).length, r.locked ? "ja" : "nein"]));
+    (r.lieferungen || []).map(x => x.text + (x.nr ? " LS " + x.nr : "")).join(", "), (r.zaehler || []).map(x => x.nr + (x.typ ? " (" + x.typ + ")" : "") + ": " + x.stand + " " + (x.einheit || "")).join(", "), r.besonderes, r.anordnungen, (r.maengel || []).filter(m => m.status !== "erledigt").length, (r.maengel || []).length, (r.fotos || []).length, r.locked ? "ja" : "nein"]));
   saveFile("Bautagebuch " + safeName(p.name) + ".csv", new Blob(["﻿" + rows.map(r => r.map(csvCell).join(";")).join("\r\n")], { type: "text/csv" }));
 }
 /* ---------- Zoom sperren (außer in der Foto-Ansicht) und Update-Hinweis ---------- */
