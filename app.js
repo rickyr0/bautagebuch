@@ -7,7 +7,7 @@
    5. Ansichten (Start, Baustelle, Bericht, Einstellungen)   6. Fotos, Unterschrift
    7. Wetter, Diktat   8. Export, Druck, Sicherung   9. Start
    ============================================================================ */
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 const $app = document.getElementById("app");
 
 /* ---------- 1. Hilfsfunktionen ---------- */
@@ -365,6 +365,7 @@ async function viewReport() {
   const add = (arr, tmpl, label) => h("button", { class: "small", onclick: () => { arr.push({ ...tmpl, id: uid() }); saveR(r); render(); } }, label);
   const empty = (arr, t) => arr.length ? null : h("div", { class: "empty" }, t), fld = (lab, el, cls) => h("div", { class: cls || "grow" }, h("label", {}, lab), el);
   root.append(topbar(fmtDate(r.date), () => go("project", p.id)), h("p", { class: "muted", style: "margin:8px 0 0" }, p.name));
+  if (S.settings.diktat && SR) { const segs = []; root.append(h("div", { style: "margin:12px 0" }, dictate(t => segs.push(t), () => { if (segs.length) diktatReview(r, p, segs.splice(0).join(". ")); }, "Ganzen Bericht diktieren", "primary"))); }
 
   const wchips = h("div", { class: "chips pick", role: "radiogroup", "aria-label": "Wetter" });
   WEATHER.forEach(w => wchips.append(h("label", {}, h("input", { type: "radio", name: "wc", value: w, checked: r.weather.cond === w, onchange: () => { r.weather.cond = w; saveR(r); } }), w)));
@@ -498,17 +499,19 @@ async function fetchWeather(r) {
   }, err => toast("Standort nicht verfügbar: " + err.message), { timeout: 12000, maximumAge: 600000 });
 }
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null;
-function dictate(onText, onDone) { // läuft, bis du auf Stopp tippst. Pausen beenden das Diktat nicht
-  const b = h("button", { class: "small", type: "button" }, "Diktieren"); let active = false, n = 0, x = null, fails = 0;
-  const label = () => { b.textContent = active ? "Stopp (" + n + " Sätze)" : "Diktieren"; };
-  const finish = () => { active = false; rec = null; x = null; label(); document.removeEventListener("visibilitychange", vis); if (onDone) onDone(n); };
-  const vis = () => { if (document.visibilityState === "hidden" && active) { active = false; try { x.stop(); } catch (e) { } } };
-  const start = () => { x = new SR(); rec = x; x.lang = "de-DE"; x.continuous = true; x.interimResults = false; x.maxAlternatives = 1;
+let SRI = null; // iOS: dieselbe Aufnahme-Instanz immer wieder verwenden. Neue Instanzen liefern dort nach dem ersten Stopp oft nichts mehr.
+function dictate(onText, onDone, idle = "Diktieren", cls = "small") { // läuft, bis du auf Stopp tippst
+  const b = h("button", { class: cls, type: "button" }, idle); let active = false, n = 0, fails = 0, ended = true, stopTimer = null;
+  const label = () => { b.textContent = active ? "Stopp (" + n + " Sätze)" : idle; };
+  const finish = () => { clearTimeout(stopTimer); active = false; ended = true; rec = null; label(); document.removeEventListener("visibilitychange", vis); if (SRI) { SRI.onresult = SRI.onerror = SRI.onend = null; } if (onDone) onDone(n); };
+  const stop = () => { active = false; label(); try { SRI.stop(); } catch (e) { finish(); return; } stopTimer = setTimeout(() => { try { SRI.abort(); } catch (e) { } if (!ended) finish(); }, 1500); };
+  const vis = () => { if (document.visibilityState === "hidden" && active) stop(); };
+  const begin = (retry) => { const x = SRI || (SRI = new SR()); rec = x; x.lang = "de-DE"; x.continuous = true; x.interimResults = false; x.maxAlternatives = 1;
     x.onresult = e => { fails = 0; for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) { const t = e.results[i][0].transcript.trim(); if (t) { n++; label(); onText(t); } } };
     x.onerror = ev => { if (ev.error === "no-speech" || ev.error === "aborted") return; active = false; toast("Diktat nicht möglich: " + ev.error); };
-    x.onend = () => { if (active && fails++ < 6) setTimeout(() => { if (active) { try { start(); } catch (e) { finish(); } } }, 200); else finish(); }; // iOS beendet die Aufnahme zwischendurch: einfach neu starten
-    x.start(); };
-  b.addEventListener("click", () => { if (active) { active = false; try { x.stop(); } catch (e) { finish(); } return; } active = true; n = 0; fails = 0; document.addEventListener("visibilitychange", vis); label(); try { start(); } catch (e) { finish(); } });
+    x.onend = () => { ended = true; if (active && fails++ < 8) setTimeout(() => { if (active) begin(0); }, 250); else finish(); }; // iOS beendet die Aufnahme zwischendurch: neu starten
+    try { ended = false; x.start(); } catch (e) { ended = true; if (!retry) { try { x.abort(); } catch (q) { } setTimeout(() => { if (active) begin(1); }, 300); } else finish(); } };
+  b.addEventListener("click", () => { if (active) { stop(); return; } if (!ended) return; active = true; n = 0; fails = 0; document.addEventListener("visibilitychange", vis); label(); begin(0); });
   return b;
 }
 const micBtn = (t, obj, key, r) => dictate(txt => { obj[key] = (obj[key] ? obj[key].replace(/\s*$/, " ") : "") + txt; t.value = obj[key]; saveR(r); });
@@ -761,6 +764,72 @@ async function viewPhoto(f) { // einziger Ort, an dem gezoomt werden darf. Das B
 }
 function micAdd(r) { // Diktat: jeder erkannte Satz wird eine neue Tätigkeit. Eingetragen wird beim Stopp.
   const got = []; return dictate(v => got.push(v), () => { if (!got.length) return; got.splice(0).forEach(v => { const e = r.leistungen.find(x => !x.text); if (e) e.text = v; else r.leistungen.push({ id: uid(), text: v }); }); saveR(r); render(); });
+}
+/* ---------- Diktat für den ganzen Bericht: komplett offline, einfache Regeln, du prüfst das Ergebnis vor dem Übernehmen ---------- */
+const NUMW = { null: 0, eins: 1, eine: 1, ein: 1, zwei: 2, drei: 3, vier: 4, "fünf": 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, elf: 11, "zwölf": 12 };
+const numWords = t => t.replace(/\b(null|eins|eine|ein|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf)(einhalb)?(?=\s+(?:stunden?|std\.?|uhr|grad|meter|stück|stk\.?|rollen?|mal)(?![a-zäöüß]))/gi, (m, w, hb) => String(NUMW[w.toLowerCase()] + (hb ? 0.5 : 0)));
+const wordsOf = t => t.toLowerCase().replace(/[^a-zäöüß0-9 ]/g, " ").split(/\s+/).filter(w => w.length >= 3);
+const wmatch = (a, b) => a.includes(b.slice(0, 5)) || b.includes(a.slice(0, 5));
+function bestMatch(text, list) { // nur ersetzen, wenn es genau einen klaren Treffer gibt
+  const a = wordsOf(text); if (!a.length) return null; let best = 0, hit = [];
+  list.forEach(o => { const b = wordsOf(o); if (!b.length) return; const sc = a.filter(w => b.some(v => wmatch(w, v))).length / Math.max(a.length, b.length) * (b.filter(v => a.some(w => wmatch(w, v))).length / b.length); if (sc > best + 1e-9) { best = sc; hit = [o]; } else if (Math.abs(sc - best) < 1e-9) hit.push(o); });
+  return best >= 0.8 && hit.length === 1 ? hit[0] : null;
+}
+const cap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+function parseDiktat(raw, r, p) {
+  const out = [], names = projNames(p.id).list, geraete = projGeraete(p.id), hh = (a, b) => pad2(+a) + ":" + (b || "00");
+  let t = numWords(String(raw).replace(/\s+/g, " ").trim());
+  let m = /von\s+(\d{1,2})(?:[:.](\d{2}))?\s*(?:uhr)?\s+bis\s+(\d{1,2})(?:[:.](\d{2}))?\s*(?:uhr)?/i.exec(t);
+  if (m) { out.push({ cat: "zeit", von: hh(m[1], m[2]), bis: hh(m[3], m[4]), text: hh(m[1], m[2]) + " bis " + hh(m[3], m[4]) + " Uhr", on: true }); t = t.replace(m[0], " "); }
+  const STOP = /^(heute|hat|haben|je|jeweils|waren|und|personal|mitarbeiter|monteur|monteure|wir|ich|insgesamt|stunden|std|dann|auch|noch|der|die|das|mit|von|bis|uhr|wetter)$/i;
+  const segs = t.split(/[.!?;\n]+|\s+(?:und dann|und danach|danach|außerdem|dann)\s+/i).map(x => x.trim()).filter(Boolean);
+  segs.forEach(sg => { const sl = sg.toLowerCase(); let q;
+    if (/wetter/.test(sl)) { const wl = { sonnig: "Sonnig", heiter: "Heiter", "bewölkt": "Bewölkt", regen: "Regen", schauer: "Schauer", gewitter: "Gewitter", schnee: "Schnee", frost: "Frost", nebel: "Nebel", sturm: "Sturm" }, k = Object.keys(wl).find(w => sl.includes(w)), g = /(-?\d+(?:[,.]\d+)?)\s*grad/.exec(sl);
+      if (k || g) { out.push({ cat: "wetter", cond: k ? wl[k] : "", tmax: g ? g[1].replace(",", ".") : "", text: [k && wl[k], g && g[1] + " °C"].filter(Boolean).join(", "), on: true }); return; } }
+    const hrs = [...sg.matchAll(/(\d+(?:[,.]\d+)?)\s*(?:std\b\.?|stunden)/gi)].map(x => x[1].replace(",", ".")), known = names.filter(n => sl.includes(n.toLowerCase()));
+    if (hrs.length || (/personal|mitarbeiter|monteur|kollege|waren da|vor ort/.test(sl) && known.length)) {
+      const cut0 = hrs.length ? sg.search(/\d+(?:[,.]\d+)?\s*(?:std\b|stunden)/i) : sg.length, pre = sg.slice(0, cut0), caps = (pre.match(/[A-ZÄÖÜ][\wäöüß-]+/g) || []).filter(w => !STOP.test(w)), nm = [...new Set([...known, ...caps])];
+      if (nm.length) { nm.forEach((n, i) => out.push({ cat: "personal", text: n, std: hrs[hrs.length === nm.length ? i : 0] || "8", on: true })); return; } }
+    if ((q = /^(?:anmerkung|bemerkung|besonderheit|notiz)[:,]?\s*(.*)/i.exec(sg))) { out.push({ cat: "anmerkung", text: cap(q[1]), on: true }); return; }
+    if (/anordnung|angeordnet|absprache|vereinbart|abgesprochen|änderungswunsch/.test(sl)) { out.push({ cat: "anordnung", text: cap(sg), on: true }); return; }
+    if (/mangel|mängel|defekt|beschädigt|nachbessern|nachbesserung/.test(sl)) { out.push({ cat: "mangel", text: cap(sg), on: true }); return; }
+    if (/stromausfall|wasserschaden|verzug|unfall|behinderung|verzögerung|verspätet|nicht zugänglich|gesperrt/.test(sl)) { out.push({ cat: "anmerkung", text: cap(sg), on: true }); return; }
+    if (/geliefert|lieferung|lieferschein|^material/.test(sl)) { const EH = { meter: "m", m: "m", "stück": "Stk.", stk: "Stk.", rolle: "Rolle", rollen: "Rolle", packung: "Pack", pack: "Pack", set: "Set", paar: "Paar", karton: "Karton", kg: "kg", liter: "l", l: "l" };
+      const c = /(\d+(?:[,.]\d+)?)\s*(meter|m|stück|stk|rollen|rolle|packung|pack|set|paar|karton|kg|liter|l)\b\.?\s+(.+)/i.exec(sg), clean = x => cap(x.replace(/^(?:heute\s+)?(?:wurde[n]?\s+)?(?:material[:,]?\s*)/i, "").replace(/\b(?:wurde[n]?\s+)?geliefert\b/gi, "").replace(/\s+/g, " ").trim());
+      out.push(c ? { cat: "material", text: clean(c[3]), menge: c[1].replace(",", "."), einheit: EH[c[2].toLowerCase()] || "Stk.", on: true } : { cat: "material", text: clean(sg), menge: "", einheit: "Stk.", on: true }); return; }
+    if (/verwendet|eingesetzt|benutzt|genutzt|gebraucht|gerät|maschine/.test(sl)) { const gf = geraete.filter(o => { const b = wordsOf(o); return b.length && b.every(v => wordsOf(sg).some(w => wmatch(w, v))); }); if (gf.length) { gf.forEach(o => out.push({ cat: "geraet", text: o, on: true })); return; } }
+    let c = sg.replace(/^(?:heute\s+)?(?:haben wir|wir haben|ich habe|habe ich|haben)\s+/i, "").replace(/\bheute\b/gi, "").replace(/\s+/g, " ").trim(); if (c.length < 3) return;
+    let parts = c.split(/\s*(?:,|\bund\b)\s*/).filter(Boolean); if (parts.length < 2 || !parts.every(x => x.split(" ").length >= 2)) parts = [c];
+    parts.forEach(x => out.push({ cat: "taet", text: bestMatch(x, taetigkeiten()) || cap(x), on: true })); });
+  return out;
+}
+function applyDiktat(r, p, list) {
+  let n = 0; const fm = projNames(p.id).firm;
+  list.filter(e => e.on).forEach(e => { n++;
+    if (e.cat === "personal") { if (e.text.trim() && !r.personal.some(x => (x.name || "").trim().toLowerCase() === e.text.trim().toLowerCase())) { r.personal.push({ id: uid(), name: e.text.trim(), firma: fm[e.text.trim()] || "", std: e.std || "8" }); S.open.personal = true; } }
+    else if (e.cat === "taet") { const f = r.leistungen.find(x => !x.text); if (f) f.text = e.text; else r.leistungen.push({ id: uid(), text: e.text }); S.open.leistungen = true; }
+    else if (e.cat === "geraet") { if (!r.geraete.some(x => x.name === e.text)) r.geraete.push({ id: uid(), name: e.text, std: "" }); S.open.geraete = true; }
+    else if (e.cat === "material") { r.lieferungen.push({ id: uid(), text: e.text, menge: e.menge || "", einheit: e.einheit || "Stk.", nr: "" }); S.open.lieferungen = true; }
+    else if (e.cat === "anmerkung") { r.besonderes = (r.besonderes ? r.besonderes + "\n" : "") + e.text; S.open.besonderes = true; }
+    else if (e.cat === "anordnung") { r.anordnungen = (r.anordnungen ? r.anordnungen + "\n" : "") + e.text; S.open.anordnungen = true; }
+    else if (e.cat === "mangel") { r.maengel.push({ id: uid(), text: e.text, verantw: "", frist: "", status: "offen" }); S.open.maengel = true; }
+    else if (e.cat === "wetter") { if (e.cond) r.weather.cond = e.cond; if (e.tmax) r.weather.tmax = e.tmax; }
+    else if (e.cat === "zeit") { r.von = e.von; r.bis = e.bis; } });
+  saveR(r); return n;
+}
+function diktatReview(r, p, raw) {
+  const LAB = { personal: "Personal", taet: "Tätigkeit", geraet: "Gerät", material: "Material", anmerkung: "Anmerkung", anordnung: "Anordnung", mangel: "Mangel", wetter: "Wetter", zeit: "Arbeitszeit" };
+  const ta = h("textarea", { rows: 4, "aria-label": "Erkannter Text" }), box = h("div"); ta.value = raw; let list = [], m;
+  const draw = () => { box.replaceChildren(); if (!list.length) box.append(h("div", { class: "empty" }, "Nichts erkannt. Du kannst den Text oben ändern und neu auswerten."));
+    list.forEach(e => { const cb = h("input", { type: "checkbox", checked: e.on ? true : null, "aria-label": "Übernehmen" }); cb.addEventListener("change", () => { e.on = cb.checked; });
+      const inp = (e.cat === "wetter" || e.cat === "zeit") ? h("div", { style: "flex:1" }, e.text) : h("input", { value: e.text, "aria-label": LAB[e.cat], style: "flex:1" }); if (inp.tagName === "INPUT") inp.addEventListener("input", () => { e.text = inp.value; });
+      const std = e.cat === "personal" ? h("input", { value: e.std, inputmode: "decimal", "aria-label": "Stunden", style: "width:64px" }) : null; if (std) std.addEventListener("input", () => { e.std = std.value; });
+      const mg = e.cat === "material" && e.menge ? h("span", { class: "muted", style: "font-size:13px;white-space:nowrap" }, e.menge + " " + e.einheit) : null;
+      box.append(h("div", { style: "display:flex;gap:8px;align-items:center;margin:8px 0" }, cb, h("span", { class: "pill", style: "min-width:84px;text-align:center" }, LAB[e.cat]), inp, std, mg)); }); };
+  const run = () => { list = parseDiktat(ta.value, r, p); draw(); }; run();
+  m = modal([h("h2", { style: "margin-bottom:6px" }, "Das habe ich verstanden"), h("p", { class: "muted", style: "font-size:13px" }, "Prüfe die Einträge und ändere sie bei Bedarf. Erst „Übernehmen“ schreibt sie in den Bericht."), h("label", {}, "Erkannter Text"), ta,
+    h("button", { class: "small", style: "margin:8px 0", onclick: run }, "Neu auswerten"), box,
+    h("div", { class: "acts" }, h("button", { onclick: () => m.remove() }, "Abbrechen"), h("button", { class: "primary", onclick: () => { const n = applyDiktat(r, p, list); m.remove(); render(); toast(n + " Einträge übernommen"); } }, "Übernehmen"))], true);
 }
 /* ---------- 8b. Dokument-Ansicht und PDF ---------- */
 function reportHTML(r, p) { // Dokumentansicht. Fotos und Unterschriften bleiben auf dem Gerät (blob:/data:)
