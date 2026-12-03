@@ -55,7 +55,7 @@ label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin:0 0
 details.sec{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--ink);border-radius:6px;margin:12px 0}
 details.sec>summary{list-style:none;cursor:pointer;padding:12px 14px;display:flex;align-items:center;gap:8px;min-height:52px;font:700 19px/1.1 var(--f-display);text-transform:uppercase;letter-spacing:.04em}
 details.sec>summary::-webkit-details-marker{display:none}
-details.sec>summary::after{content:"\25BE";margin-left:auto;font-size:18px}
+details.sec>summary::after{content:"\25BE";margin-left:4px;font-size:18px}
 details.sec[open]>summary::after{content:"\25B4"}
 details.sec .body{padding:0 14px 14px}
 .badge{font:600 13px var(--f-body);background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:1px 9px;text-transform:none;letter-spacing:0;color:var(--muted)}
@@ -137,6 +137,8 @@ button,.btn{border-radius:12px;border-width:1.5px}input,textarea,select{border-r
 .list-item.new{border-color:var(--accent);font-weight:700}.list-item.sel{border-color:var(--ink);border-width:2px}
 .gal-h{font:700 14px var(--f-body);margin:16px 0 6px;color:var(--muted)}.gal{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .gal-i{padding:0;border:0;min-height:0;background:none;border-radius:10px;overflow:hidden}.gal-i img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.eye{margin-left:auto;width:40px;min-width:40px;height:40px;min-height:40px;padding:0;border:0;background:none;display:grid;place-items:center;color:var(--ink)}
+details.sec summary .st{flex:0 1 auto}details.sec.off summary .st{text-decoration:line-through;opacity:.55}details.sec.off summary .eye{opacity:.6}
 </style>
 </head>
 <body>

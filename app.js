@@ -7,7 +7,7 @@
    5. Ansichten (Start, Baustelle, Bericht, Einstellungen)   6. Fotos, Unterschrift
    7. Wetter, Diktat   8. Export, Druck, Sicherung   9. Start
    ============================================================================ */
-const VERSION = "1.5.0";
+const VERSION = "1.6.0";
 const $app = document.getElementById("app");
 
 /* ---------- 1. Hilfsfunktionen ---------- */
@@ -171,6 +171,7 @@ async function render(keepScroll = true) {
   if (t !== renderToken) return;
   $app.replaceChildren(el); if (keepScroll) window.scrollTo(0, y);
 }
+function iconBtn(label, path, fn) { const b = h("button", { class: "back", "aria-label": label, title: label, onclick: fn }); b.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + "</svg>"; return b; }
 function gearBtn() { const b = h("button", { class: "back", "aria-label": "Einstellungen", onclick: () => go("settings") }); b.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'; return b; }
 function backBtn(fn) { const b = h("button", { class: "back", "aria-label": "Zurück", onclick: fn }); b.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>'; return b; }
 function topbar(title, back, ...extra) {
@@ -225,7 +226,7 @@ function editProject(p) {
 }
 function viewProject() {
   const p = proj(nav.pid); if (!p) { nav.view = "home"; return viewHome(); }
-  const root = h("div"); root.append(topbar(p.name, () => go("home"), h("button", { class: "small", onclick: () => editProject(p) }, "Bearbeiten")));
+  const root = h("div"); root.append(topbar(p.name, () => go("home"), iconBtn("Baustelle bearbeiten", '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>', () => editProject(p))));
   const info = [p.adresse, p.auftraggeber && "AG: " + p.auftraggeber, p.bauleiter && "BL: " + p.bauleiter].filter(Boolean).join(" · "); if (info) root.append(h("p", { class: "muted", style: "margin:8px 0 0" }, info));
   if (p.kontakte) root.append(h("p", { style: "white-space:pre-line;font-size:14px;margin:8px 0 0" }, ...linkify(p.kontakte)));
   const rs = reportsOf(p.id), td = todayISO(), todays = rs.find(r => r.date === td);
@@ -358,7 +359,11 @@ async function viewReport() {
   const r = S.reports.find(x => x.id === nav.rid), p = r && proj(r.projectId); if (!r || !p) { nav.view = "home"; return viewHome(); }
   migrate(r); await loadPhotos(r.fotos.map(f => f.id)); const root = h("div");
   if (r.locked) return viewDocument(r, p, root);
-  const sec = (key, title, badge, body, warn) => h("details", { class: "sec", open: S.open[key] ? true : null, ontoggle: e => { S.open[key] = e.target.open; } }, h("summary", {}, title, badge != null && badge !== "" ? h("span", { class: "badge" + (warn ? " warn" : "") }, String(badge)) : null), h("div", { class: "body" }, body));
+  const EYE = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>', EYE_OFF = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></svg>';
+  const sec = (key, title, badge, body, warn) => { r.hidden = r.hidden || {}; const eye = h("button", { class: "eye", type: "button" }), det = h("details", { class: "sec" + (r.hidden[key] ? " off" : ""), open: S.open[key] ? true : null, ontoggle: e => { S.open[key] = e.target.open; } });
+    const paint = () => { eye.innerHTML = r.hidden[key] ? EYE_OFF : EYE; eye.setAttribute("aria-label", r.hidden[key] ? "Im Bericht einblenden" : "Im abgeschlossenen Bericht ausblenden"); det.classList.toggle("off", !!r.hidden[key]); };
+    eye.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); r.hidden[key] = !r.hidden[key]; saveR(r); paint(); toast(r.hidden[key] ? "„" + title + "“ wird im Bericht und PDF nicht angezeigt" : "„" + title + "“ wird wieder angezeigt"); }); paint();
+    det.append(h("summary", {}, h("span", { class: "st" }, title), badge != null && badge !== "" ? h("span", { class: "badge" + (warn ? " warn" : "") }, String(badge)) : null, eye), h("div", { class: "body" }, body)); return det; };
   const bind = (el, obj, key) => { el.addEventListener("input", () => { obj[key] = el.value; saveR(r); }); return el; };
   const inp = (obj, key, attrs) => bind(h("input", { ...attrs, value: obj[key] ?? "" }), obj, key);
   const sel = (obj, key, opts, label, blank) => { const s = h("select", { "aria-label": label }, blank != null ? h("option", { value: "" }, blank) : null, ...opts.map(o => h("option", { value: o }, o))); s.value = obj[key] || ""; s.addEventListener("change", () => { obj[key] = s.value; saveR(r); }); return s; };
@@ -425,13 +430,14 @@ function viewReport2(r, p, root, u) {
     rowsBox, empty(pr.rows, "Keine Stromkreise."), add(pr.rows, { kreis: "", bez: "", leitung: "", fiArt: "", fiTyp: "", fiIn: "", fiIdn: "", lsChar: "", lsIn: "", rpe: "", riso: "", rcdMs: "", rcdMa: "", zs: "" }, "+ Stromkreis"),
     h("p", { class: "muted", style: "font-size:13px" }, "Die Hinweise sind nur eine grobe Orientierung: Isolation mindestens 1 MΩ, RCD-Zeit höchstens 300 ms, Auslösestrom zwischen 50 und 100 % von IΔn, Zs höchstens 230 V geteilt durch den Auslösestrom (B = 5, C = 10, D = 20, K = 14 mal Nennstrom). Sie ersetzen keine Prüfung nach VDE 0100-600."), null), bad > 0));
 
+  const sigRow = defs => h("div", {}, ...defs.map(([k, n, lab]) => h("div", { style: "margin-top:12px" }, h("label", {}, "Name " + lab.toLowerCase()), inp(r, n, { "aria-label": "Name " + lab, placeholder: "Name" }), h("div", { style: "height:8px" }), sigField(r, k, lab))));
   const area = (obj, key, ph) => { const t = bind(h("textarea", { placeholder: ph }), obj, key); t.value = obj[key] || ""; return h("div", {}, t, S.settings.diktat && SR ? h("div", { class: "chips", style: "margin-top:6px" }, micBtn(t, obj, key, r)) : null); };
-  root.append(sec("besonderes", "Anmerkungen", r.besonderes ? "ausgefüllt" : "", area(r, "besonderes", "z. B. Stromausfall, Wasserschaden, Verzug durch Vorgewerk, Unfall, Besucher …")));
-  root.append(sec("anordnungen", "Anordnungen und Absprachen", r.anordnungen ? "ausgefüllt" : "", area(r, "anordnungen", "Wer hat was angeordnet? Änderungswünsche des Auftraggebers …")));
+  root.append(sec("besonderes", "Anmerkungen", r.besonderes ? "ausgefüllt" : "", h("div", {}, area(r, "besonderes", "z. B. Stromausfall, Wasserschaden, Verzug durch Vorgewerk, Unfall, Besucher …"), h("p", { class: "muted", style: "font-size:13px;margin:12px 0 0" }, "Optional: Unterschriften, zum Beispiel bei Mängeln an anderen Gewerken"), sigRow([["signA1", "nameA1", "Unterschrift 1"], ["signA2", "nameA2", "Unterschrift 2"]]))));
+  root.append(sec("anordnungen", "Anordnungen und Absprachen", r.anordnungen ? "ausgefüllt" : "", h("div", {}, area(r, "anordnungen", "Wer hat was angeordnet? Änderungswünsche des Auftraggebers …"), h("p", { class: "muted", style: "font-size:13px;margin:12px 0 0" }, "Wer hat die Anordnung gegeben?"), sigRow([["signAO", "nameAO", "Anordnender"]]))));
 
   const mae = h("div"); r.maengel.forEach((x, i) => { const st = sel(x, "status", ["offen", "erledigt"], "Status"); st.addEventListener("change", () => render());
     mae.append(h("div", { class: "mrow" }, h("div", {}, h("label", {}, "Mangel / Aufgabe"), inp(x, "text", { "aria-label": "Mangel" })), h("div", { class: "grid", style: "margin-top:8px" }, fld("Verantwortlich", inp(x, "verantw", { "aria-label": "Verantwortlich" }), ""), fld("Frist", inp(x, "frist", { type: "date", "aria-label": "Frist" }), ""), fld("Status", st, "")), h("div", { style: "margin-top:8px" }, del(r.maengel, i)))); });
-  root.append(sec("maengel", "Mängel und offene Punkte", r.maengel.length ? r.maengel.filter(m => m.status !== "erledigt").length + " offen" : "", h("div", {}, mae, empty(r.maengel, "Keine Mängel."), add(r.maengel, { text: "", verantw: "", frist: "", status: "offen" }, "+ Mangel")), r.maengel.some(m => m.status !== "erledigt")));
+  root.append(sec("maengel", "Mängel und offene Punkte", r.maengel.length ? r.maengel.filter(m => m.status !== "erledigt").length + " offen" : "", h("div", {}, mae, empty(r.maengel, "Keine Mängel."), add(r.maengel, { text: "", verantw: "", frist: "", status: "offen" }, "+ Mangel"), h("p", { class: "muted", style: "font-size:13px;margin:12px 0 0" }, "Bestätigung: beide Seiten haben von den Mängeln erfahren"), sigRow([["signMK", "nameMK", "Kunde"], ["signMF", "nameMF", "Firma (Obermonteur)"]])), r.maengel.some(m => m.status !== "erledigt")));
 
   const ph = h("div", { class: "photos" }); r.fotos.forEach((f, i) => ph.append(h("div", { class: "photo" }, h("img", { src: PU[f.id] || "", alt: f.note || "Baustellenfoto", onclick: () => viewPhoto(f) }),
     h("div", { class: "b" }, sel(f, "tag", TAGS, "Art des Fotos"), inp(f, "note", { placeholder: "Notiz zum Foto", "aria-label": "Fotonotiz" }), h("div", { style: "display:flex;gap:6px" }, h("button", { class: "small", style: "flex:1", onclick: () => annotate(f, r) }, "Markieren"),
@@ -440,9 +446,9 @@ function viewReport2(r, p, root, u) {
   root.append(sec("fotos", "Fotos", r.fotos.length || "", h("div", {}, r.fotos.length ? ph : empty(r.fotos, "Noch keine Fotos."), camIn, galIn, h("div", { style: "margin-top:10px;display:flex;gap:8px;flex-wrap:wrap" }, h("button", { class: "primary", onclick: () => camIn.click() }, "+ Foto aufnehmen"), h("button", { onclick: () => galIn.click() }, "Aus Galerie wählen")),
     h("p", { class: "muted", style: "font-size:13px" }, "Fotos werden verkleinert gespeichert. Standort und andere Kamera-Daten (EXIF) fallen dabei weg."))));
 
-  root.append(sec("sign", "Unterschriften", r.signBL || r.signAG ? (r.signBL ? "BL" : "") + (r.signBL && r.signAG ? " + " : "") + (r.signAG ? "AG" : "") : "", h("div", { class: "grid" }, sigField(r, "signBL", "Bauleiter / Ersteller"), sigField(r, "signAG", "Auftraggeber / Bauherr"))));
+  root.append(sec("sign", "Unterschriften", r.signBL ? "unterschrieben" : "", h("div", {}, sigField(r, "signBL", "Obermonteur"))));
   root.append(h("div", { class: "bar" }, h("div", { class: "in" }, h("button", { onclick: () => pdfReport(r, p) }, "PDF"),
-    h("button", { class: "primary", onclick: async () => { if (!r.signBL) { S.open.sign = true; render(); return toast("Bitte zuerst als Bauleiter unterschreiben"); } if (await ask("Bericht abschließen? Danach sind keine Änderungen mehr möglich, bis du die Bearbeitung wieder aktivierst.", "Abschließen", false)) { r.locked = true; r.lockedAt = new Date().toISOString(); saveR(r); render(); } } }, "Abschließen"),
+    h("button", { class: "primary", onclick: async () => { if (!r.signBL) { S.open.sign = true; render(); return toast("Bitte zuerst als Obermonteur unterschreiben"); } if (await ask("Bericht abschließen? Danach sind keine Änderungen mehr möglich, bis du die Bearbeitung wieder aktivierst.", "Abschließen", false)) { r.locked = true; r.lockedAt = new Date().toISOString(); saveR(r); render(); } } }, "Abschließen"),
     h("button", { class: "danger", "aria-label": "Bericht löschen", onclick: async () => { if (await ask("Diesen Bericht mit allen Fotos endgültig löschen?")) { await deleteReport(r); go("project", p.id); } } }, "Löschen"))));
   return root;
 }
@@ -494,14 +500,15 @@ async function fetchWeather(r) { // Daten des Deutschen Wetterdienstes (DWD), ge
     try { const lat = pos.coords.latitude.toFixed(2), lon = pos.coords.longitude.toFixed(2), d2 = new Date(r.date + "T12:00:00"); d2.setDate(d2.getDate() + 1); const next = d2.getFullYear() + "-" + pad2(d2.getMonth() + 1) + "-" + pad2(d2.getDate());
       const res = await fetch("https://api.brightsky.dev/weather?lat=" + lat + "&lon=" + lon + "&date=" + r.date + "&last_date=" + next + "&tz=Europe/Berlin", { referrerPolicy: "no-referrer", credentials: "omit" });
       if (!res.ok) throw new Error("Server meldet " + res.status);
-      const rows = ((await res.json()).weather || []).filter(x => x.timestamp && x.timestamp.slice(0, 10) === r.date); if (!rows.length) throw new Error("Keine DWD-Daten für diesen Tag und Ort");
-      const tv = rows.map(x => x.temperature).filter(v => v != null), wv = rows.map(x => x.wind_gust_speed != null ? x.wind_gust_speed : x.wind_speed).filter(v => v != null);
-      const day = rows.filter(x => { const hr = +x.timestamp.slice(11, 13); return hr >= 6 && hr <= 18; }), use = day.length ? day : rows, cnt = k => use.filter(x => x.condition === k).length;
-      const cl = use.map(x => x.cloud_cover).filter(v => v != null), cloud = cl.length ? cl.reduce((a, b) => a + b, 0) / cl.length : null, tmax = tv.length ? Math.max(...tv) : null;
-      let cond = ""; if (cnt("thunderstorm") || cnt("hail")) cond = "Gewitter"; else if (cnt("snow") || cnt("sleet")) cond = "Schnee"; else if (cnt("rain")) cond = cnt("rain") >= 4 ? "Regen" : "Schauer"; else if (cnt("fog") >= 3) cond = "Nebel";
+      const all = ((await res.json()).weather || []).filter(x => x.timestamp && x.timestamp.slice(0, 10) === r.date); if (!all.length) throw new Error("Keine DWD-Daten für diesen Tag und Ort");
+      const cs = {}; all.forEach(x => { cs[x.source_id] = (cs[x.source_id] || 0) + 1; }); const main = Object.keys(cs).sort((a, b) => cs[b] - cs[a])[0], rows = all.filter(x => String(x.source_id) === main); // eine Messquelle, keine Mischung aus Stationen und Vorhersage
+      const tv = rows.map(x => x.temperature).filter(v => v != null), day = rows.filter(x => { const hr = +x.timestamp.slice(11, 13); return hr >= 6 && hr <= 18; }), use = day.length ? day : rows;
+      const wv = use.map(x => x.wind_speed).filter(v => v != null), cl = use.map(x => x.cloud_cover).filter(v => v != null), cloud = cl.length ? cl.reduce((a, b) => a + b, 0) / cl.length : null, tmax = tv.length ? Math.max(...tv) : null;
+      const wet = use.filter(x => (x.precipitation || 0) >= 0.2), mm = use.reduce((a, x) => a + (x.precipitation || 0), 0), cnt = k => use.filter(x => x.condition === k).length;
+      let cond = ""; if (cnt("thunderstorm") >= 1) cond = "Gewitter"; else if (wet.length >= 2 && (cnt("snow") + cnt("sleet")) >= wet.length / 2) cond = "Schnee"; else if (wet.length >= 5 && mm >= 2) cond = "Regen"; else if (wet.length >= 2 && mm >= 0.5) cond = "Schauer"; else if (cnt("fog") >= 3) cond = "Nebel";
       else if (tmax != null && tmax < 0) cond = "Frost"; else if (cloud != null) cond = cloud < 30 ? "Sonnig" : cloud < 60 ? "Heiter" : "Bewölkt";
       if (cond) r.weather.cond = cond; if (tv.length) { r.weather.tmin = String(Math.round(Math.min(...tv))); r.weather.tmax = String(Math.round(Math.max(...tv))); }
-      if (wv.length) { const w = Math.max(...wv); r.weather.wind = (w < 20 ? "schwach" : w < 40 ? "mäßig" : w < 60 ? "stark" : "Sturm") + " (" + Math.round(w) + " km/h)"; }
+      if (wv.length) { const w = wv.reduce((a, b) => a + b, 0) / wv.length; r.weather.wind = (w < 20 ? "schwach" : w < 40 ? "mäßig" : w < 60 ? "stark" : "Sturm") + " (Ø " + Math.round(w) + " km/h)"; }
       saveR(r); render(); toast("Wetter eingetragen (Quelle: DWD)");
     } catch (e) { toast("Wetter-Abruf fehlgeschlagen: " + e.message); }
   }, err => toast("Standort nicht verfügbar: " + err.message), { timeout: 12000, maximumAge: 600000 });
@@ -509,15 +516,16 @@ async function fetchWeather(r) { // Daten des Deutschen Wetterdienstes (DWD), ge
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null;
 let SRI = null; // iOS: dieselbe Aufnahme-Instanz immer wieder verwenden. Neue Instanzen liefern dort nach dem ersten Stopp oft nichts mehr.
 function dictate(onText, onDone, idle = "Diktieren", cls = "small") { // läuft, bis du auf Stopp tippst
-  const b = h("button", { class: cls, type: "button" }, idle); let active = false, n = 0, fails = 0, ended = true, stopTimer = null;
-  const label = () => { b.textContent = active ? "Stopp (" + n + " Sätze)" : idle; };
-  const finish = () => { clearTimeout(stopTimer); active = false; ended = true; rec = null; label(); document.removeEventListener("visibilitychange", vis); if (SRI) { SRI.onresult = SRI.onerror = SRI.onend = null; } if (onDone) onDone(n); };
+  const b = h("button", { class: cls, type: "button" }, idle); let active = false, n = 0, fails = 0, ended = true, stopTimer = null, pend = "";
+  const label = () => { b.textContent = active ? "Stopp (" + n + ") " + (pend ? "… " + pend.slice(-22) : "") : idle; };
+  const flushPend = () => { if (pend) { const t = pend; pend = ""; n++; onText(t); } }; // noch nicht abgeschlossenen Satz nicht verlieren
+  const finish = () => { flushPend(); clearTimeout(stopTimer); active = false; ended = true; rec = null; label(); document.removeEventListener("visibilitychange", vis); if (SRI) { SRI.onresult = SRI.onerror = SRI.onend = null; } if (onDone) onDone(n); };
   const stop = () => { active = false; label(); try { SRI.stop(); } catch (e) { finish(); return; } stopTimer = setTimeout(() => { try { SRI.abort(); } catch (e) { } if (!ended) finish(); }, 1500); };
   const vis = () => { if (document.visibilityState === "hidden" && active) stop(); };
-  const begin = (retry) => { const x = SRI || (SRI = new SR()); rec = x; x.lang = "de-DE"; x.continuous = true; x.interimResults = false; x.maxAlternatives = 1;
-    x.onresult = e => { fails = 0; for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) { const t = e.results[i][0].transcript.trim(); if (t) { n++; label(); onText(t); } } };
+  const begin = (retry) => { const x = SRI || (SRI = new SR()); rec = x; x.lang = "de-DE"; x.continuous = true; x.interimResults = true; x.maxAlternatives = 1;
+    x.onresult = e => { fails = 0; for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript.trim(); if (e.results[i].isFinal) { pend = ""; if (t) { n++; label(); onText(t); } } else { pend = t; label(); } } };
     x.onerror = ev => { if (ev.error === "no-speech" || ev.error === "aborted") return; active = false; toast("Diktat nicht möglich: " + ev.error); };
-    x.onend = () => { ended = true; if (active && fails++ < 8) setTimeout(() => { if (active) begin(0); }, 250); else finish(); }; // iOS beendet die Aufnahme zwischendurch: neu starten
+    x.onend = () => { ended = true; flushPend(); if (active && fails++ < 8) setTimeout(() => { if (active) begin(0); }, 250); else finish(); }; // iOS beendet die Aufnahme zwischendurch: neu starten
     try { ended = false; x.start(); } catch (e) { ended = true; if (!retry) { try { x.abort(); } catch (q) { } setTimeout(() => { if (active) begin(1); }, 300); } else finish(); } };
   b.addEventListener("click", () => { if (active) { stop(); return; } if (!ended) return; active = true; n = 0; fails = 0; document.addEventListener("visibilitychange", vis); label(); begin(0); });
   return b;
@@ -593,26 +601,31 @@ async function buildReportPdf(r, p) {
   if (s.logo) { try { const im = await jpegFromData(s.logo, 400), h = 30, w = Math.min(120, h * im.w / im.h); d.image(im, d.W - d.M - w, d.M - 4, w, w * im.h / im.w); } catch (e) { } }
   d.para("Bautagesbericht", 20, { bold: true, after: 3 }); d.line(d.M, d.y, d.W - d.M, d.y, 2, "0.83 0.34 0.04 RG"); d.y += 8;
   d.para(p.name, 11, { bold: true, after: 1 }); d.para([p.adresse, p.auftraggeber && "Auftraggeber: " + p.auftraggeber, p.bauleiter && "Bauleiter: " + p.bauleiter, s.firma].filter(Boolean).join("  ·  "), 9, { gray: 0.3, after: 6 });
-  d.table([0.2, 0.3, 0.2, 0.3], null, [["Datum", fmtDate(r.date), "Arbeitszeit", (r.von || "") + " – " + (r.bis || "")], ["Wetter", wLabel(r.weather) || "–", "Wind", r.weather.wind || "–"]], 9);
-  d.section("Personal"); d.bullets((r.personal || []).filter(x => x.name).map(x => x.name + (x.firma ? " (" + x.firma + ")" : "") + (x.std ? " – " + x.std + " Std." : "")));
-  d.section("Geräte und Maschinen"); d.bullets((r.geraete || []).filter(x => x.name).map(x => x.name + (x.std ? " – " + x.std + " Std." : "")));
-  d.section("Ausgeführte Leistungen"); d.bullets(leistungenList(r));
-  d.section("Material"); d.bullets((r.lieferungen || []).filter(x => x.text).map(x => x.text + (x.menge ? " – " + x.menge + " " + (x.einheit || "") : "") + (x.nr ? " – Lieferschein " + x.nr : "")));
-  const zs = (r.zaehler || []).filter(x => x.nr || x.stand); if (zs.length) { d.section("Zählerstände"); d.table([0.42, 0.28, 0.3], ["Zählernummer", "Zählertyp", "Stand"], zs.map(x => [x.nr, x.typ, (x.stand || "") + " " + (x.einheit || "")]), 9); }
-  if (pr.rows.length) { d.section("Messprotokoll"); d.para("Messgerät: " + (pr.geraet || "–") + "   ·   Netzform: " + (pr.netz || "–") + "   ·   Prüfer: " + (pr.pruefer || "–") + (pr.anlage || pr.ort ? "\nAnlage: " + (pr.anlage || "–") + "   ·   Ort: " + (pr.ort || "–") : ""), 9, { after: 4 });
+  const hid = k => (r.hidden || {})[k];
+  d.table([0.2, 0.3, 0.2, 0.3], null, hid("wetter") ? [["Datum", fmtDate(r.date), "", ""]] : [["Datum", fmtDate(r.date), "Arbeitszeit", (r.von || "") + " – " + (r.bis || "")], ["Wetter", wLabel(r.weather) || "–", "Wind", r.weather.wind || "–"]], 9);
+  if (!hid("personal")) { d.section("Personal"); d.bullets((r.personal || []).filter(x => x.name).map(x => x.name + (x.firma ? " (" + x.firma + ")" : "") + (x.std ? " – " + x.std + " Std." : ""))); }
+  if (!hid("geraete")) { d.section("Geräte und Maschinen"); d.bullets((r.geraete || []).filter(x => x.name).map(x => x.name + (x.std ? " – " + x.std + " Std." : ""))); }
+  if (!hid("leistungen")) { d.section("Ausgeführte Leistungen"); d.bullets(leistungenList(r)); }
+  if (!hid("lieferungen")) { d.section("Material"); d.bullets((r.lieferungen || []).filter(x => x.text).map(x => x.text + (x.menge ? " – " + x.menge + " " + (x.einheit || "") : "") + (x.nr ? " – Lieferschein " + x.nr : ""))); }
+  const zs = (r.zaehler || []).filter(x => x.nr || x.stand); if (zs.length && !hid("zaehler")) { d.section("Zählerstände"); d.table([0.42, 0.28, 0.3], ["Zählernummer", "Zählertyp", "Stand"], zs.map(x => [x.nr, x.typ, (x.stand || "") + " " + (x.einheit || "")]), 9); }
+  if (pr.rows.length && !hid("pruef")) { d.section("Messprotokoll"); d.para("Messgerät: " + (pr.geraet || "–") + "   ·   Netzform: " + (pr.netz || "–") + "   ·   Prüfer: " + (pr.pruefer || "–") + (pr.anlage || pr.ort ? "\nAnlage: " + (pr.anlage || "–") + "   ·   Ort: " + (pr.ort || "–") : ""), 9, { after: 4 });
     d.table([0.13, 0.13, 0.17, 0.12, 0.09, 0.09, 0.09, 0.08, 0.1], ["Stromkreis", "Leitung", "FI / LS", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"],
       pr.rows.map(x => { const e = evalRow(x); return [[x.kreis, x.bez].filter(Boolean).join(" "), x.leitung, deviceText(x), x.rpe, x.riso, x.rcdMs, x.rcdMa, x.zs, !e.any ? "" : e.issues.length ? e.issues.join("; ") : "i. O."]; }), 7.5); }
-  d.section("Anmerkungen"); d.para(r.besonderes || "–", 9.5); d.section("Anordnungen und Absprachen"); d.para(r.anordnungen || "–", 9.5);
-  d.section("Mängel und offene Punkte"); const mm = (r.maengel || []).filter(m => m.text); if (mm.length) d.table([0.5, 0.2, 0.16, 0.14], ["Mangel", "Verantwortlich", "Frist", "Status"], mm.map(m => [m.text, m.verantw, m.frist ? fmtDate(m.frist) : "", m.status]), 9); else d.para("–", 9.5, { gray: 0.5 });
-  const fotos = []; for (const f of r.fotos || []) { const x = await DB.get("photos", f.id); if (x) { try { fotos.push({ im: await jpegFromBlob(x.blob), cap: [f.tag, f.note].filter(Boolean).join(": ") }); } catch (e) { } } }
+  const drawSigs = async defs => { const list = defs.filter(([k, n]) => r[k] || r[n]); for (let i = 0; i < list.length; i += 2) { d.ensure(92); const sw = (d.cw - 20) / 2, y0 = d.y;
+      for (let j = 0; j < 2 && i + j < list.length; j++) { const [key, nm, lab] = list[i + j], x = d.M + j * (sw + 20);
+        if (r[key]) { try { const im = await jpegFromData(r[key], 600), hh = Math.min(60, sw * im.h / im.w); d.image(im, x, y0, hh * im.w / im.h, hh); } catch (e) { } }
+        d.line(x, y0 + 64, x + sw, y0 + 64, 0.7); d.text((r[nm] ? r[nm] + "  ·  " : "") + lab + (r[key + "At"] ? "  ·  " + fmtDT(r[key + "At"]) : ""), x, y0 + 75, 8, false, 0.3); }
+      d.y = y0 + 88; } };
+  if (!hid("besonderes")) { d.section("Anmerkungen"); d.para(r.besonderes || "–", 9.5); await drawSigs([["signA1", "nameA1", "Unterschrift 1"], ["signA2", "nameA2", "Unterschrift 2"]]); }
+  if (!hid("anordnungen")) { d.section("Anordnungen und Absprachen"); d.para(r.anordnungen || "–", 9.5); await drawSigs([["signAO", "nameAO", "Anordnender"]]); }
+  if (!hid("maengel")) { d.section("Mängel und offene Punkte"); const mm = (r.maengel || []).filter(m => m.text); if (mm.length) d.table([0.5, 0.2, 0.16, 0.14], ["Mangel", "Verantwortlich", "Frist", "Status"], mm.map(m => [m.text, m.verantw, m.frist ? fmtDate(m.frist) : "", m.status]), 9); else d.para("–", 9.5, { gray: 0.5 }); await drawSigs([["signMK", "nameMK", "Kunde"], ["signMF", "nameMF", "Firma (Obermonteur)"]]); }
+  const fotos = []; if (!hid("fotos")) for (const f of r.fotos || []) { const x = await DB.get("photos", f.id); if (x) { try { fotos.push({ im: await jpegFromBlob(x.blob), cap: [f.tag, f.note].filter(Boolean).join(": ") }); } catch (e) { } } }
   if (fotos.length) { d.section("Fotos"); const gap = 10, w = (d.cw - gap) / 2;
     for (let i = 0; i < fotos.length; i += 2) { const row = fotos.slice(i, i + 2).map(f => ({ ...f, h: w * f.im.h / f.im.w })), hh = Math.max(...row.map(f => f.h)) + 22; d.ensure(hh);
       row.forEach((f, k) => { const x = d.M + k * (w + gap); d.image(f.im, x, d.y, w, f.h); d.wrap(f.cap, w, 8, false).slice(0, 2).forEach((l, j) => d.text(l, x, d.y + f.h + 9 + j * 10, 8, false, 0.3)); }); d.y += hh; } }
-  d.section("Unterschriften"); d.ensure(100); const sw = (d.cw - 20) / 2, y0 = d.y;
-  for (const [k, key, lab] of [[0, "signBL", "Bauleiter / Ersteller"], [1, "signAG", "Auftraggeber"]]) { const x = d.M + k * (sw + 20);
-    if (r[key]) { try { const im = await jpegFromData(r[key], 600), h = Math.min(60, sw * im.h / im.w); d.image(im, x, y0, h * im.w / im.h, h); } catch (e) { } }
-    d.line(x, y0 + 64, x + sw, y0 + 64, 0.7); d.text(lab + (r[key + "At"] ? "  ·  " + fmtDT(r[key + "At"]) : ""), x, y0 + 75, 8, false, 0.3); }
-  d.y = y0 + 84; d.para("Erstellt " + fmtDT(r.created) + (r.lockedAt ? ", abgeschlossen " + fmtDT(r.lockedAt) : ""), 8, { gray: 0.5 });
+  if (!hid("sign")) { d.section("Unterschrift"); await drawSigs([["signBL", "", "Obermonteur"], ["signAG", "", "Auftraggeber"]]); if (!r.signBL && !r.signAG) { d.ensure(80); d.line(d.M, d.y + 50, d.M + 200, d.y + 50, 0.7); d.text("Obermonteur", d.M, d.y + 61, 8, false, 0.3); d.y += 70; } }
+  const y0 = d.y;
+  d.para("Erstellt " + fmtDT(r.created) + (r.lockedAt ? ", abgeschlossen " + fmtDT(r.lockedAt) : ""), 8, { gray: 0.5 });
   return d.build(p.name + "  ·  " + fmtDate(r.date));
 }
 
@@ -792,7 +805,7 @@ function parseDiktat(raw, r, p) {
   let m = /von\s+(\d{1,2})(?:[:.](\d{2}))?\s*(?:uhr)?\s+bis\s+(\d{1,2})(?:[:.](\d{2}))?\s*(?:uhr)?/i.exec(t);
   if (m) { push({ cat: "zeit", von: hh(m[1], m[2]), bis: hh(m[3], m[4]), text: hh(m[1], m[2]) + " bis " + hh(m[3], m[4]) + " Uhr" }); t = t.replace(m[0], " "); }
   const STOP = /^(heute|hat|haben|je|jeweils|waren|und|personal|mitarbeiter|monteur|monteure|wir|ich|insgesamt|stunden|std|dann|auch|noch|der|die|das|mit|von|bis|uhr|wetter)$/i;
-  const segs = t.split(/[.!?;\n]+|\s+(?:und dann|und danach|danach|außerdem|dann)\s+/i).map(x => x.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const segs = t.split(/[.!?;\n]+|\s+(?:punkt|nächster eintrag|nächster punkt|neuer eintrag)(?=\s|[.,!?]|$)|\s+(?:und dann|und danach|danach|außerdem|dann)\s+/i).map(x => x.replace(/\s+/g, " ").trim()).filter(Boolean);
   const hoursOf = sg => [...sg.matchAll(/(\d+(?:[,.]\d+)?)\s*(?:std\b\.?|stunden)/gi)].map(x => x[1].replace(",", "."));
   const addPersons = (list, hrs) => { list.forEach((n, i) => push({ cat: "personal", text: n, std: hrs[hrs.length === list.length ? i : 0] || "8" })); };
   const addTaet = sg => { let c = sg.replace(/^(?:heute\s+)?(?:haben wir|wir haben|ich habe|habe ich|haben)\s+/i, "").replace(/\bheute\b/gi, "").replace(/\s+/g, " ").trim(); if (c.length < 3) return;
@@ -869,16 +882,18 @@ function reportHTML(r, p) { // Dokumentansicht. Fotos und Unterschriften bleiben
   const li = a => { a = a.filter(x => x.name || x.text); return a.length ? "<ul>" + a.map(x => "<li>" + esc(x.name || x.text) + (x.firma ? " (" + esc(x.firma) + ")" : "") + (x.std ? " – " + esc(x.std) + " Std." : "") + (x.menge ? " – " + esc(x.menge) + " " + esc(x.einheit || "") : "") + (x.nr ? " – LS " + esc(x.nr) : "") + "</li>").join("") + "</ul>" : "<p class=m>–</p>"; };
   const txt = s => s ? "<p>" + esc(s).replace(/\n/g, "<br>") + "</p>" : "<p class=m>–</p>";
   const tbl = (head, rows) => rows.length ? "<table><tr>" + head.map(x => "<th>" + esc(x) + "</th>").join("") + "</tr>" + rows.map(c => "<tr>" + c.map(x => "<td>" + esc(x) + "</td>").join("") + "</tr>").join("") + "</table>" : "<p class=m>–</p>";
-  const s = S.settings, pr = r.pruef || { rows: [] }, le = leistungenList(r);
+  const s = S.settings, pr = r.pruef || { rows: [] }, le = leistungenList(r), hid = k => (r.hidden || {})[k];
+  const sigs = defs => { const l = defs.filter(([k, n]) => r[k] || r[n]); return l.length ? '<div class="sg">' + l.map(([k, n, lab]) => "<div>" + (r[k] ? '<img src="' + r[k] + '" alt="">' : "<br><br>") + "<br>" + esc((r[n] ? r[n] + " · " : "") + lab) + (r[k + "At"] ? "<br><small>" + esc(fmtDT(r[k + "At"])) + "</small>" : "") + "</div>").join("") + "</div>" : ""; };
+  const sec = (k, title, body) => hid(k) ? "" : "<h2>" + title + "</h2>" + body;
   return (s.logo ? '<img class="logo" src="' + s.logo + '" alt="">' : "") + "<h1>Bautagesbericht</h1><p><b>" + esc(p.name) + "</b><br>" + esc([p.adresse, p.auftraggeber && "Auftraggeber: " + p.auftraggeber, p.bauleiter && "Bauleiter: " + p.bauleiter, s.firma].filter(Boolean).join(" · ")) + "</p>" +
-    "<table><tr><th>Datum</th><td>" + esc(fmtDate(r.date)) + "</td><th>Arbeitszeit</th><td>" + esc(r.von) + " – " + esc(r.bis) + "</td></tr><tr><th>Wetter</th><td>" + esc(wLabel(r.weather) || "–") + "</td><th>Wind</th><td>" + esc(r.weather.wind || "–") + "</td></tr></table>" +
-    "<h2>Personal</h2>" + li(r.personal) + "<h2>Geräte und Maschinen</h2>" + li(r.geraete) + "<h2>Ausgeführte Leistungen</h2>" + (le.length ? "<ul>" + le.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "<p class=m>–</p>") + "<h2>Material</h2>" + li(r.lieferungen) +
-    ((r.zaehler || []).some(x => x.nr || x.stand) ? "<h2>Zählerstände</h2>" + tbl(["Zähler-Nr.", "Zählertyp", "Stand"], r.zaehler.filter(x => x.nr || x.stand).map(x => [x.nr, x.typ, (x.stand || "") + (x.einheit ? " " + x.einheit : "")])) : "") +
-    (pr.rows.length ? "<h2>Messprotokoll</h2><p>Messgerät: " + esc(pr.geraet || "–") + " · Netzform: " + esc(pr.netz || "–") + " · Prüfer: " + esc(pr.pruefer || "–") + (pr.anlage || pr.ort ? "<br>Anlage: " + esc(pr.anlage || "–") + " · Ort: " + esc(pr.ort || "–") : "") + "</p>" + tbl(["Kreis", "Schutz", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"], pr.rows.map(x => { const e = evalRow(x); return [[x.kreis, x.bez, x.leitung].filter(Boolean).join(" · "), deviceText(x), x.rpe, x.riso, x.rcdMs, x.rcdMa, x.zs, !e.any ? "" : e.issues.length ? e.issues.join(", ") : "i. O."]; })) : "") +
-    "<h2>Anmerkungen</h2>" + txt(r.besonderes) + "<h2>Anordnungen und Absprachen</h2>" + txt(r.anordnungen) +
-    "<h2>Mängel und offene Punkte</h2>" + tbl(["Mangel", "Verantwortlich", "Frist", "Status"], (r.maengel || []).filter(m => m.text).map(m => [m.text, m.verantw, m.frist ? fmtDate(m.frist) : "", m.status])) +
-    "<h2>Fotos</h2>" + ((r.fotos || []).length ? '<div class="ph">' + r.fotos.map(f => PU[f.id] ? '<figure><img data-fid="' + f.id + '" src="' + PU[f.id] + '" alt=""><figcaption>' + esc([f.tag, f.note].filter(Boolean).join(": ")) + "</figcaption></figure>" : "").join("") + "</div>" : "<p class=m>–</p>") +
-    '<h2>Unterschriften</h2><div class="sg"><div>' + (r.signBL ? '<img src="' + r.signBL + '" alt="">' : "<br><br>") + "<br>Bauleiter / Ersteller" + (r.signBLAt ? "<br><small>" + esc(fmtDT(r.signBLAt)) + "</small>" : "") + "</div><div>" + (r.signAG ? '<img src="' + r.signAG + '" alt="">' : "<br><br>") + "<br>Auftraggeber" + (r.signAGAt ? "<br><small>" + esc(fmtDT(r.signAGAt)) + "</small>" : "") + "</div></div>" +
+    (hid("wetter") ? "<table><tr><th>Datum</th><td>" + esc(fmtDate(r.date)) + "</td></tr></table>" : "<table><tr><th>Datum</th><td>" + esc(fmtDate(r.date)) + "</td><th>Arbeitszeit</th><td>" + esc(r.von) + " – " + esc(r.bis) + "</td></tr><tr><th>Wetter</th><td>" + esc(wLabel(r.weather) || "–") + "</td><th>Wind</th><td>" + esc(r.weather.wind || "–") + "</td></tr></table>") +
+    sec("personal", "Personal", li(r.personal)) + sec("geraete", "Geräte und Maschinen", li(r.geraete)) + sec("leistungen", "Ausgeführte Leistungen", le.length ? "<ul>" + le.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "<p class=m>–</p>") + sec("lieferungen", "Material", li(r.lieferungen)) +
+    ((r.zaehler || []).some(x => x.nr || x.stand) ? sec("zaehler", "Zählerstände", tbl(["Zähler-Nr.", "Zählertyp", "Stand"], r.zaehler.filter(x => x.nr || x.stand).map(x => [x.nr, x.typ, (x.stand || "") + (x.einheit ? " " + x.einheit : "")]))) : "") +
+    (pr.rows.length ? sec("pruef", "Messprotokoll", "<p>Messgerät: " + esc(pr.geraet || "–") + " · Netzform: " + esc(pr.netz || "–") + " · Prüfer: " + esc(pr.pruefer || "–") + (pr.anlage || pr.ort ? "<br>Anlage: " + esc(pr.anlage || "–") + " · Ort: " + esc(pr.ort || "–") : "") + "</p>" + tbl(["Kreis", "Schutz", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"], pr.rows.map(x => { const e = evalRow(x); return [[x.kreis, x.bez, x.leitung].filter(Boolean).join(" · "), deviceText(x), x.rpe, x.riso, x.rcdMs, x.rcdMa, x.zs, !e.any ? "" : e.issues.length ? e.issues.join(", ") : "i. O."]; }))) : "") +
+    sec("besonderes", "Anmerkungen", txt(r.besonderes) + sigs([["signA1", "nameA1", "Unterschrift 1"], ["signA2", "nameA2", "Unterschrift 2"]])) + sec("anordnungen", "Anordnungen und Absprachen", txt(r.anordnungen) + sigs([["signAO", "nameAO", "Anordnender"]])) +
+    sec("maengel", "Mängel und offene Punkte", tbl(["Mangel", "Verantwortlich", "Frist", "Status"], (r.maengel || []).filter(m => m.text).map(m => [m.text, m.verantw, m.frist ? fmtDate(m.frist) : "", m.status])) + sigs([["signMK", "nameMK", "Kunde"], ["signMF", "nameMF", "Firma (Obermonteur)"]])) +
+    sec("fotos", "Fotos", (r.fotos || []).length ? '<div class="ph">' + r.fotos.map(f => PU[f.id] ? '<figure><img data-fid="' + f.id + '" src="' + PU[f.id] + '" alt=""><figcaption>' + esc([f.tag, f.note].filter(Boolean).join(": ")) + "</figcaption></figure>" : "").join("") + "</div>" : "<p class=m>–</p>") +
+    sec("sign", "Unterschrift", sigs([["signBL", "", "Obermonteur"], ["signAG", "", "Auftraggeber"]]) || '<div class="sg"><div><br><br><br>Obermonteur</div></div>') +
     '<p class="m"><small>Erstellt ' + esc(fmtDT(r.created)) + (r.lockedAt ? ", abgeschlossen " + esc(fmtDT(r.lockedAt)) : "") + ".</small></p>";
 }
 async function pdfReport(r, p) { // echte PDF-Datei. Auf dem iPhone öffnet sich das Teilen-Menü (Drucken, Sichern, Senden)
