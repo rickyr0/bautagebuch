@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <!-- Datenschutz: Die App darf nur Dateien von sich selbst laden. Einzige Ausnahme ist der
      freiwillige Wetter-Abruf bei open-meteo.com. Keine Schriften, Skripte oder Bilder von fremden Servern. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://api.open-meteo.com; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
@@ -102,25 +102,34 @@ table.data td.n,table.data th.n{text-align:right}
 .chip-btn{font-size:14px;min-height:36px;padding:4px 10px;font-weight:500;border-color:var(--line)}
 .lockscreen{max-width:340px;margin:18vh auto 0;text-align:center}
 .lockscreen input{text-align:center;font-size:26px;letter-spacing:.3em;margin:14px 0}
-#printArea{display:none}
-@media print{
-  body.printing #app,body.printing .modal,body.printing .toast,body.printing .bar{display:none!important}
-  body.printing #printArea{display:block}
-  body.printing{background:#fff}
-  .pa{font:12px/1.4 Arial,sans-serif;color:#111;background:#fff}
-  .pa h1{font-size:20px;margin:0 0 4px;border-bottom:3px solid #d4570a;padding-bottom:6px}
-  .pa h2{font:700 11px Arial,sans-serif;text-transform:uppercase;letter-spacing:.05em;background:#eee;padding:3px 6px;margin:14px 0 5px;break-after:avoid}
-  .pa table{border-collapse:collapse;width:100%}.pa td,.pa th{border:1px solid #aaa;padding:3px 5px;text-align:left;vertical-align:top}
-  .pa .m{color:#666}.pa .ph{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pa figure{margin:0;break-inside:avoid}.pa figure img{width:100%}
-  .pa .sg{display:flex;gap:20px;break-inside:avoid}.pa .sg>div{flex:1}.pa .sg img{max-width:100%;border-bottom:1px solid #111}
-  .pa .logo{max-height:48px;float:right}.pa ul{margin:2px 0;padding-left:18px}
-}
+html{touch-action:manipulation}
+.grid>*,.row>*{min-width:0}
+input[type=time],input[type=date],input[type=month],input[type=number],select{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;display:block}
+input[type=time],input[type=date],input[type=month]{min-height:44px;line-height:1.2}
+.mrow{border-left:6px solid var(--accent);padding:10px;margin:12px 0;border-radius:6px;background:color-mix(in srgb,var(--accent) 9%,var(--card))}
+.mrow:nth-of-type(even){border-left-color:var(--ink);background:color-mix(in srgb,var(--ink) 7%,var(--card))}
+.mrow h4{margin:0 0 8px;font:700 14px var(--f-display);text-transform:uppercase;letter-spacing:.05em}
+.mrow .sub{font-size:12px;color:var(--muted);margin:10px 0 4px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.warn-text{color:var(--warn);font-size:13px;margin-top:4px}
+.sigprev{border:2px dashed var(--line);border-radius:6px;background:#fff;min-height:100px;display:flex;align-items:center;justify-content:center;color:#777}
+.sigprev img{max-width:100%;max-height:120px;display:block}
+.fs{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.fs .cvwrap{flex:1;min-height:0;padding:10px}
+.fs canvas{width:100%;height:100%;background:#fff;border:2px solid var(--ink);border-radius:6px;touch-action:none;display:block}
+.fs .acts{display:flex;gap:8px;padding:10px}.fs .acts>*{flex:1}
+.fs.photo{background:#000}.fs.photo .stage{flex:1;min-height:0;overflow:hidden;touch-action:none;display:flex;align-items:center;justify-content:center}
+.fs.photo img{max-width:100%;max-height:100%;transform-origin:0 0;user-select:none;-webkit-user-drag:none}
+.doc{background:#fff;color:#111;border-radius:4px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.25);font:14px/1.45 Arial,sans-serif}
+.doc h1{font-size:21px;margin:0 0 4px;border-bottom:3px solid #d4570a;padding-bottom:6px}
+.doc h2{font:700 11px Arial,sans-serif;text-transform:uppercase;letter-spacing:.05em;background:#eee;color:#111;padding:3px 6px;margin:14px 0 5px}
+.doc table{border-collapse:collapse;width:100%;font-size:13px}.doc td,.doc th{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top}
+.doc .m{color:#666}.doc .ph{display:grid;grid-template-columns:1fr 1fr;gap:8px}.doc figure{margin:0}.doc figure img{width:100%}
+.doc .sg{display:flex;gap:16px}.doc .sg>div{flex:1}.doc .sg img{max-width:100%;border-bottom:1px solid #111}.doc .logo{max-height:44px;float:right}.doc ul{margin:2px 0;padding-left:18px}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
 <div id="app"><div class="empty" style="margin-top:40px">Lade Bautagebuch …</div></div>
-<div id="printArea" class="pa" aria-hidden="true"></div>
 <script src="app.js"></script>
 </body>
 </html>
