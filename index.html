@@ -126,6 +126,17 @@ input[type=time],input[type=date],input[type=month]{min-height:44px;line-height:
 .doc .m{color:#666}.doc .ph{display:grid;grid-template-columns:1fr 1fr;gap:8px}.doc figure{margin:0}.doc figure img{width:100%}
 .doc .sg{display:flex;gap:16px}.doc .sg>div{flex:1}.doc .sg img{max-width:100%;border-bottom:1px solid #111}.doc .logo{max-height:44px;float:right}.doc ul{margin:2px 0;padding-left:18px}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* v1.2 moderneres Aussehen, Auswahlfelder, Zurück-Pfeil, Galerie */
+button,.btn{border-radius:12px;border-width:1.5px}input,textarea,select{border-radius:12px}
+.card,details.sec,.mrow,.list-item,.notice,.empty,.stat{border-radius:14px}.card,details.sec{border-left-width:4px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.modal .box{border-radius:18px}
+.back{width:44px;min-width:44px;height:44px;padding:0;border-radius:50%;display:grid;place-items:center;flex:0 0 44px}
+.pickbtn{cursor:pointer;background:var(--card)} .pickbtn::placeholder{color:var(--muted)}
+.picklist{max-height:50vh;overflow:auto;margin-top:8px}.picklist .list-item{min-height:48px;margin:6px 0}
+.list-item.new{border-color:var(--accent);font-weight:700}.list-item.sel{border-color:var(--ink);border-width:2px}
+.gal-h{font:700 14px var(--f-body);margin:16px 0 6px;color:var(--muted)}.gal{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.gal-i{padding:0;border:0;min-height:0;background:none;border-radius:10px;overflow:hidden}.gal-i img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
 </style>
 </head>
 <body>

@@ -7,7 +7,7 @@
    5. Ansichten (Start, Baustelle, Bericht, Einstellungen)   6. Fotos, Unterschrift
    7. Wetter, Diktat   8. Export, Druck, Sicherung   9. Start
    ============================================================================ */
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const $app = document.getElementById("app");
 
 /* ---------- 1. Hilfsfunktionen ---------- */
@@ -97,7 +97,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 
 async function loadAll() {
   S.projects = await DB.all("projects"); S.reports = (await DB.all("reports")).map(migrate);
-  S.settings = Object.assign({ id: "settings", name: "", firma: "", logo: "", eigeneTaetigkeiten: [], messgeraete: ["HT Combi G3"], theme: "auto", lastBackup: null, wetter: false, diktat: false, pin: null, hideInstall: false },
+  S.settings = Object.assign({ id: "settings", name: "", firma: "", logo: "", eigeneTaetigkeiten: [], messgeraete: ["HT Combi G3"], fiArt: ["RCCB", "RCBO", "PRCD", "MRCD"], fiTyp: ["A", "B", "B+", "F"], lsChar: ["B", "C", "D", "K"], theme: "auto", lastBackup: null, wetter: false, diktat: false, pin: null, hideInstall: false },
     await DB.get("kv", "settings") || {});
 }
 function applyTheme() { const t = S.settings.theme; if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme"); }
@@ -171,8 +171,9 @@ async function render(keepScroll = true) {
   if (t !== renderToken) return;
   $app.replaceChildren(el); if (keepScroll) window.scrollTo(0, y);
 }
+function backBtn(fn) { const b = h("button", { class: "back", "aria-label": "Zurück", onclick: fn }); b.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>'; return b; }
 function topbar(title, back, ...extra) {
-  return h("header", { class: "top" }, back ? h("button", { class: "small", "aria-label": "Zurück", onclick: back }, "‹ Zurück") : null, h("h1", {}, title),
+  return h("header", { class: "top" }, back ? backBtn(back) : null, h("h1", {}, title),
     navigator.onLine ? null : h("span", { class: "pill lock", title: "Kein Netz. Die App funktioniert trotzdem." }, "offline"), ...extra);
 }
 
@@ -231,7 +232,7 @@ function viewProject() {
     h("button", { class: "primary", style: "flex:1 1 200px", onclick: () => todays ? go("report", p.id, todays.id) : newReport(p, td) }, todays ? "Heutigen Bericht öffnen" : "+ Bericht für heute"),
     h("button", { style: "flex:1 1 140px", onclick: () => pickDate(p) }, "Anderes Datum")));
   const tabs = h("div", { class: "chips", role: "tablist", style: "margin:14px 0 10px" });
-  [["berichte", "Berichte (" + rs.length + ")"], ["maengel", "Mängel (" + openDefects(p.id).length + ")"], ["auswertung", "Auswertung"]].forEach(([k, l]) =>
+  [["berichte", "Berichte (" + rs.length + ")"], ["maengel", "Mängel (" + openDefects(p.id).length + ")"], ["bilder", "Bilder (" + rs.reduce((a, r) => a + (r.fotos || []).length, 0) + ")"], ["auswertung", "Auswertung"]].forEach(([k, l]) =>
     tabs.append(h("button", { role: "tab", "aria-selected": nav.tab === k ? "true" : "false", class: "small" + (nav.tab === k ? " active" : ""), onclick: () => { nav.tab = k; render(false); } }, l)));
   root.append(tabs);
   if (nav.tab === "maengel") {
@@ -239,6 +240,11 @@ function viewProject() {
     if (!all.length) root.append(h("div", { class: "empty" }, "Keine Mängel erfasst."));
     all.forEach(m => root.append(h("button", { class: "list-item", onclick: () => go("report", p.id, m.rid) }, h("span", {}, h("div", { class: "t" }, m.text || "(ohne Text)"),
       h("div", { class: "muted" }, [fmtDate(m.date), m.verantw && "Verantw.: " + m.verantw, m.frist && "Frist " + fmtDate(m.frist)].filter(Boolean).join(" · "))), h("span", { class: "pill " + (m.status === "erledigt" ? "done" : "open") }, m.status === "erledigt" ? "erledigt" : "offen"))));
+  } else if (nav.tab === "bilder") {
+    const box = h("div"), withPh = rs.filter(r => (r.fotos || []).length); root.append(box);
+    if (!withPh.length) box.append(h("div", { class: "empty" }, "Noch keine Fotos."));
+    else loadPhotos(withPh.flatMap(r => r.fotos.map(f => f.id))).then(() => withPh.forEach(r => { box.append(h("h3", { class: "gal-h" }, fmtDate(r.date)));
+      box.append(h("div", { class: "gal" }, ...r.fotos.map(f => h("button", { class: "gal-i", "aria-label": "Foto ansehen" + (f.note ? ": " + f.note : ""), onclick: () => viewPhoto(f) }, h("img", { src: PU[f.id] || "", alt: f.note || "Baustellenfoto" }))))); }));
   } else if (nav.tab === "auswertung") root.append(viewStats(p));
   else {
     const q = h("input", { type: "search", placeholder: "Suchen in Berichten …", value: nav.q, "aria-label": "Berichte durchsuchen" }); const list = h("div");
@@ -293,7 +299,9 @@ function viewStats(p) {
 const WEATHER = ["Sonnig", "Heiter", "Bewölkt", "Regen", "Schauer", "Gewitter", "Schnee", "Frost", "Nebel", "Sturm"];
 const TAGS = ["Fortschritt", "Mangel", "Aufmaß", "Sonstiges"];
 const NETZ = ["TN-S", "TN-C", "TN-C-S", "TT", "IT"], FI_ART = ["RCCB", "RCBO", "PRCD", "MRCD"], FI_TYP = ["A", "B", "B+", "F"], LS_CHAR = ["B", "C", "D", "K"];
-const ZART = { Strom: "kWh", Wasser: "m³", Gas: "m³", "Wärme": "MWh", Sonstiges: "" }, EINHEITEN = ["kWh", "MWh", "m³", "l", "kW", "GJ"];
+const ZART = { Strom: "kWh", Sonstiges: "kWh" }, EINHEITEN = ["Wh", "kWh", "MWh"], LIEF_EINH = ["Stk.", "m", "Rolle", "Pack", "Set", "Paar", "Karton", "kg", "l"];
+const GERAETE_DEF = ["Bohrhammer", "Akku-Schrauber", "Schlitzfräse", "Kernbohrmaschine", "Stemmhammer", "Leiter", "Rollgerüst", "Hubarbeitsbühne", "Kabeltrommel", "Baustrahler", "Messgerät", "Kabeleinziehgerät", "Pressgerät", "Staubsauger"];
+const LEITUNG_DEF = ["NYM-J 3x1,5", "NYM-J 3x2,5", "NYM-J 5x1,5", "NYM-J 5x2,5", "NYM-J 5x4", "NYM-J 5x6", "NYM-J 5x10", "NYY-J 5x16", "NYY-J 5x25", "H07V-K 1,5", "H07V-K 2,5", "H07V-K 16"];
 const DEFAULT_TAETIGKEITEN = ["Kabel verlegt (NYM)", "Leerrohre verlegt", "Schlitze gestemmt", "Schlitze verschlossen / verputzt", "Kernbohrung / Durchbruch gesetzt", "Geräteeinbaudosen gesetzt", "Abzweigdosen gesetzt",
   "Kabeltrasse / Kabelrinne montiert", "Brandschott gesetzt", "Leitungen eingezogen", "Leitungen abgesetzt und aufgelegt", "Zählerschrank montiert", "Zählerplatz verdrahtet", "Unterverteiler montiert", "Verteiler verdrahtet", "Verteiler beschriftet",
   "Potentialausgleich installiert", "Fundamenterder / Erdung angeschlossen", "Schalter montiert", "Steckdosen montiert", "Leuchten montiert", "Außenleuchten montiert", "Bewegungsmelder installiert", "Netzwerkdosen / Datenleitung installiert",
@@ -311,7 +319,7 @@ function migrate(r) { // ältere Berichte auf das neue Format bringen
   if (!Array.isArray(r.leistungen)) r.leistungen = [];
   r.pruef = r.pruef || { geraet: "", netz: "TN-S", pruefer: "", rows: [] }; r.pruef.rows = r.pruef.rows || [];
   r.pruef.rows.forEach(x => { if (x.fuse !== undefined && x.lsChar === undefined) { const m = /^\s*([BCDK])\s*(\d+)/i.exec(x.fuse || ""); x.lsChar = m ? m[1].toUpperCase() : ""; x.lsIn = m ? m[2] : ""; delete x.fuse; } if (x.rcd !== undefined && x.rcdMs === undefined) { x.rcdMs = x.rcd; delete x.rcd; } });
-  r.zaehler = r.zaehler || []; r.zaehler.forEach(z => { if (z.einheit === undefined) z.einheit = ZART[z.art] || ""; });
+  r.zaehler = r.zaehler || []; r.zaehler.forEach(z => { if (!EINHEITEN.includes(z.einheit)) z.einheit = "kWh"; if (!ZART[z.art]) z.art = "Strom"; });
   r.personal = r.personal || []; r.geraete = r.geraete || []; r.lieferungen = r.lieferungen || []; r.maengel = r.maengel || []; r.fotos = r.fotos || []; return r;
 }
 /* Messwerte grob prüfen (Obergrenzen der Auslösebereiche). Nur ein Hinweis, ersetzt keine Prüfung nach VDE. */
@@ -323,9 +331,26 @@ function evalRow(x) {
   const k = { B: 5, C: 10, D: 20, K: 14 }[x.lsChar]; if (zs != null && k && ln) { const max = 230 / (k * ln); if (zs > max) issues.push("Zs über " + max.toFixed(2).replace(".", ",") + " Ω"); }
   return { any: [ri, zs, ms, ma, num(x.rpe)].some(v => v != null), issues };
 }
-const knownNames = () => { const c = {}, firm = {}; S.reports.forEach(r => (r.personal || []).forEach(x => { const n = (x.name || "").trim(); if (n) { c[n] = (c[n] || 0) + 1; if (x.firma) firm[n] = x.firma; } })); return { list: Object.keys(c).sort((a, b) => c[b] - c[a] || a.localeCompare(b)), firm }; };
+/* Auswahl-Listen gelten pro Baustelle: es erscheint, was in Berichten dieser Baustelle schon verwendet wurde */
+const projVals = (pid, get) => { const c = {}; S.reports.filter(r => r.projectId === pid).forEach(r => get(r).forEach(v => { v = String(v || "").trim(); if (v) c[v] = (c[v] || 0) + 1; })); return Object.keys(c).sort((a, b) => c[b] - c[a] || a.localeCompare(b)); };
+const projNames = pid => { const firm = {}; S.reports.filter(r => r.projectId === pid).forEach(r => (r.personal || []).forEach(x => { if (x.name && x.firma) firm[x.name.trim()] = x.firma; })); return { list: projVals(pid, r => (r.personal || []).map(x => x.name)), firm }; };
+const projGeraete = pid => [...new Set([...projVals(pid, r => (r.geraete || []).map(x => x.name)), ...GERAETE_DEF])];
+const projLeitungen = pid => [...new Set([...projVals(pid, r => ((r.pruef || {}).rows || []).map(x => x.leitung)), ...LEITUNG_DEF])];
 const taetigkeiten = () => [...new Set([...(S.settings.eigeneTaetigkeiten || []), ...DEFAULT_TAETIGKEITEN])];
-const dlist = (id, items) => h("datalist", { id }, ...items.map(v => h("option", { value: v })));
+function pick(title, options, cur, numeric) { // Auswahlfenster mit Suche. Neue Einträge einfach eintippen.
+  return new Promise(res => { let m; const q = h("input", { type: "search", placeholder: "Suchen oder neu eingeben", autocomplete: "off", inputmode: numeric ? "decimal" : "text", "aria-label": "Suchen oder neu eingeben" }), list = h("div", { class: "picklist" });
+    const close = v => { m.remove(); res(v); };
+    const draw = () => { list.replaceChildren(); const t = q.value.trim(), tl = t.toLowerCase();
+      if (t && !options.some(o => o.toLowerCase() === tl)) list.append(h("button", { class: "list-item new", onclick: () => close(t) }, "+ „" + t + "“ neu hinzufügen"));
+      options.filter(o => !tl || o.toLowerCase().includes(tl)).forEach(o => list.append(h("button", { class: "list-item" + (o === cur ? " sel" : ""), onclick: () => close(o) }, o))); };
+    q.addEventListener("input", draw); q.addEventListener("keydown", e => { if (e.key === "Enter" && q.value.trim()) close(q.value.trim()); });
+    m = modal([h("h2", { style: "margin-bottom:10px" }, title), q, list, h("div", { class: "acts" }, cur ? h("button", { class: "danger", onclick: () => close("") }, "Leeren") : null, h("button", { onclick: () => close(null) }, "Abbrechen"))]); draw(); });
+}
+function pickInput(r, obj, key, title, opts, o = {}) { // Feld, das beim Antippen das Auswahlfenster öffnet
+  const el = h("input", { readonly: "readonly", class: "pickbtn", value: obj[key] || "", placeholder: o.ph || "Antippen zum Auswählen", "aria-label": o.label || title, inputmode: "none" });
+  el.addEventListener("click", async () => { el.blur(); const v = await pick(title, typeof opts === "function" ? opts() : opts, obj[key], o.numeric); if (v == null) return; obj[key] = v; el.value = v; saveR(r); if (o.onchange) o.onchange(v); });
+  return el;
+}
 function zaehlerOk(nr) { return !nr || /^\d{8,14}$/.test(nr.replace(/[\s-]/g, "")); }
 
 async function viewReport() {
@@ -339,7 +364,6 @@ async function viewReport() {
   const del = (arr, i) => h("button", { class: "small danger", "aria-label": "Zeile entfernen", onclick: () => { arr.splice(i, 1); saveR(r); render(); } }, "✕");
   const add = (arr, tmpl, label) => h("button", { class: "small", onclick: () => { arr.push({ ...tmpl, id: uid() }); saveR(r); render(); } }, label);
   const empty = (arr, t) => arr.length ? null : h("div", { class: "empty" }, t), fld = (lab, el, cls) => h("div", { class: cls || "grow" }, h("label", {}, lab), el);
-  root.append(h("div", { style: "display:none" }, dlist("dl-names", knownNames().list), dlist("dl-taet", taetigkeiten()), dlist("dl-fiin", ["16", "25", "40", "63"]), dlist("dl-idn", ["10", "30", "100", "300", "500"]), dlist("dl-lsin", ["6", "10", "13", "16", "20", "25", "32", "40", "50", "63"])));
   root.append(topbar(fmtDate(r.date), () => go("project", p.id)), h("p", { class: "muted", style: "margin:8px 0 0" }, p.name));
 
   const wchips = h("div", { class: "chips pick", role: "radiogroup", "aria-label": "Wetter" });
@@ -349,24 +373,24 @@ async function viewReport() {
     fld("Wind", inp(r.weather, "wind", { placeholder: "z. B. schwach", "aria-label": "Wind" }), ""), fld("Arbeitsbeginn", inp(r, "von", { type: "time", "aria-label": "Arbeitsbeginn" }), ""), fld("Arbeitsende", inp(r, "bis", { type: "time", "aria-label": "Arbeitsende" }), "")),
     S.settings.wetter ? h("button", { class: "small", style: "margin-top:10px", onclick: () => fetchWeather(r) }, "Wetter online abrufen") : null)));
 
-  const pers = h("div"); r.personal.forEach((x, i) => { const fi = inp(x, "firma", { "aria-label": "Firma oder Gewerk" }), nm = inp(x, "name", { list: "dl-names", autocomplete: "off", "aria-label": "Name" });
-    nm.addEventListener("change", () => { const f = knownNames().firm[nm.value.trim()]; if (f && !x.firma) { x.firma = f; fi.value = f; saveR(r); } });
+  const pers = h("div"); r.personal.forEach((x, i) => { const fi = inp(x, "firma", { "aria-label": "Firma oder Gewerk" }), nm = pickInput(r, x, "name", "Person auswählen", () => projNames(p.id).list, { ph: "Name wählen", label: "Name", onchange: v => { const f = projNames(p.id).firm[v]; if (f && !x.firma) { x.firma = f; fi.value = f; saveR(r); } } });
     pers.append(h("div", { class: "row" }, fld("Name", nm), fld("Firma / Gewerk", fi), fld("Std.", inp(x, "std", { type: "number", inputmode: "decimal", step: "0.25", "aria-label": "Stunden" }), "sm"), del(r.personal, i))); });
   const sumStd = r.personal.reduce((a, x) => a + (num(x.std) || 0), 0);
   root.append(sec("personal", "Personal", r.personal.length ? r.personal.length + " · " + fmtH(sumStd) + " Std." : "", h("div", {}, pers, empty(r.personal, "Noch niemand eingetragen."),
-    h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, add(r.personal, { name: "", firma: "", std: "8" }, "+ Person"), h("button", { class: "small", onclick: () => copyPrev(r, p) }, "Vom letzten Bericht übernehmen")))));
+    h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, add(r.personal, { name: "", firma: "", std: "8" }, "+ Person"), h("button", { class: "small", onclick: () => copyPrev(r, p, "personal") }, "Personal vom letzten Bericht")))));
 
-  const ger = h("div"); r.geraete.forEach((x, i) => ger.append(h("div", { class: "row" }, fld("Gerät / Maschine", inp(x, "name", { "aria-label": "Gerät" })), fld("Std.", inp(x, "std", { type: "number", inputmode: "decimal", step: "0.25", "aria-label": "Stunden" }), "sm"), del(r.geraete, i))));
-  root.append(sec("geraete", "Geräte und Maschinen", r.geraete.length || "", h("div", {}, ger, empty(r.geraete, "Keine Geräte eingetragen."), add(r.geraete, { name: "", std: "" }, "+ Gerät"))));
+  const ger = h("div"); r.geraete.forEach((x, i) => ger.append(h("div", { class: "row" }, fld("Gerät / Maschine", pickInput(r, x, "name", "Gerät auswählen", () => projGeraete(p.id), { ph: "Gerät wählen", label: "Gerät" })), fld("Std.", inp(x, "std", { type: "number", inputmode: "decimal", step: "0.25", "aria-label": "Stunden" }), "sm"), del(r.geraete, i))));
+  root.append(sec("geraete", "Geräte und Maschinen", r.geraete.length || "", h("div", {}, ger, empty(r.geraete, "Keine Geräte eingetragen."), h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, add(r.geraete, { name: "", std: "" }, "+ Gerät"), h("button", { class: "small", onclick: () => copyPrev(r, p, "geraete") }, "Geräte vom letzten Bericht")))));
 
   while (r.leistungen.length < 3) r.leistungen.push({ id: uid(), text: "" });
-  const lei = h("div"); r.leistungen.forEach((x, i) => { const t = inp(x, "text", { list: "dl-taet", autocomplete: "off", placeholder: "Tätigkeit wählen oder eingeben", "aria-label": "Tätigkeit " + (i + 1) });
-    t.addEventListener("change", () => { const v = t.value.trim(); if (v && !taetigkeiten().some(o => o.toLowerCase() === v.toLowerCase())) { (S.settings.eigeneTaetigkeiten = S.settings.eigeneTaetigkeiten || []).push(v); saveSettings(); document.getElementById("dl-taet").replaceWith(dlist("dl-taet", taetigkeiten())); } });
+  const lei = h("div"); r.leistungen.forEach((x, i) => { const t = pickInput(r, x, "text", "Tätigkeit auswählen", taetigkeiten, { ph: "Tätigkeit wählen", label: "Tätigkeit " + (i + 1), onchange: v => { if (v && !taetigkeiten().some(o => o.toLowerCase() === v.toLowerCase())) { (S.settings.eigeneTaetigkeiten = S.settings.eigeneTaetigkeiten || []).push(v); saveSettings(); } } });
     lei.append(h("div", { class: "row" }, h("div", { class: "grow" }, t), r.leistungen.length > 1 ? del(r.leistungen, i) : null)); });
   root.append(sec("leistungen", "Ausgeführte Leistungen", leistungenList(r).length || "", h("div", {}, lei, add(r.leistungen, { text: "" }, "+ Tätigkeit"), h("p", { class: "muted", style: "font-size:13px" }, "Neue Tätigkeiten merkt sich die App nur auf diesem Gerät."), S.settings.diktat && SR ? h("div", {}, h("p", { class: "muted", style: "font-size:13px;margin:6px 0 4px" }, "Diktat fügt eine neue Tätigkeit hinzu:"), micAdd(r)) : null)));
 
-  const lie = h("div"); r.lieferungen.forEach((x, i) => lie.append(h("div", { class: "row" }, fld("Material / Lieferung", inp(x, "text", { "aria-label": "Lieferung" })), h("div", { style: "flex:0 0 130px" }, h("label", {}, "Lieferschein"), inp(x, "nr", { "aria-label": "Lieferscheinnummer" })), del(r.lieferungen, i))));
-  root.append(sec("lieferungen", "Lieferungen", r.lieferungen.length || "", h("div", {}, lie, empty(r.lieferungen, "Keine Lieferungen."), add(r.lieferungen, { text: "", nr: "" }, "+ Lieferung"))));
+  const lie = h("div"); r.lieferungen.forEach((x, i) => lie.append(h("div", { class: "mrow" }, h("div", {}, h("label", {}, "Material / Lieferung"), inp(x, "text", { "aria-label": "Lieferung" })),
+    h("div", { class: "grid", style: "margin-top:8px" }, fld("Menge", inp(x, "menge", { type: "number", inputmode: "decimal", step: "any", "aria-label": "Menge" }), ""), fld("Einheit", sel(x, "einheit", LIEF_EINH, "Einheit", "—"), "")),
+    h("div", { style: "margin-top:8px" }, h("label", {}, "Lieferschein-Nr."), inp(x, "nr", { "aria-label": "Lieferscheinnummer" })), h("div", { style: "margin-top:8px" }, del(r.lieferungen, i)))));
+  root.append(sec("lieferungen", "Lieferungen", r.lieferungen.length || "", h("div", {}, lie, empty(r.lieferungen, "Keine Lieferungen."), add(r.lieferungen, { text: "", menge: "", einheit: "Stk.", nr: "" }, "+ Lieferung"))));
 
   const zae = h("div"); r.zaehler.forEach((x, i) => { const warn = h("div", { class: "warn-text" }, ""), chk = () => { warn.textContent = zaehlerOk(x.nr) ? "" : "Zählernummern haben meist 8 bis 14 Ziffern. Bitte prüfen."; };
     const art = sel(x, "art", Object.keys(ZART), "Art"), nr = inp(x, "nr", { inputmode: "numeric", autocomplete: "off", "aria-label": "Zählernummer" }), ein = sel(x, "einheit", EINHEITEN, "Einheit", "—"); nr.addEventListener("input", chk); chk();
@@ -384,22 +408,24 @@ function viewReport2(r, p, root, u) {
   const rowsBox = h("div"); let bad = 0;
   pr.rows.forEach((x, i) => {
     const bd = h("span", { class: "pill" }, ""), upd = () => { const e = evalRow(x); bd.className = "pill " + (!e.any ? "" : e.issues.length ? "open" : "done"); bd.textContent = !e.any ? "" : e.issues.length ? "prüfen: " + e.issues.join(", ") : "i. O."; };
-    const m = (k, lab, a) => { const el = inp(x, k, { "aria-label": lab, inputmode: "decimal", ...a }); el.addEventListener("input", upd); return fld(lab, el, ""); }, ms = (k, lab, opts, blank) => { const el = sel(x, k, opts, lab, blank); el.addEventListener("change", upd); return fld(lab, el, ""); };
+    const m = (k, lab, a) => { const el = inp(x, k, { "aria-label": lab, inputmode: "decimal", ...a }); el.addEventListener("input", upd); return fld(lab, el, ""); }, mp = (k, lab, list) => fld(lab, pickInput(r, x, k, lab, list, { numeric: true, ph: "wählen", onchange: upd }), ""), ms = (k, lab, opts, blank) => { const el = sel(x, k, [...new Set([...opts, x[k]].filter(Boolean))], lab, blank); el.addEventListener("change", upd); return fld(lab, el, ""); };
     upd(); if (evalRow(x).issues.length) bad++;
-    rowsBox.append(h("div", { class: "mrow" }, h("h4", {}, "Stromkreis " + (i + 1)), h("div", { class: "grid" }, fld("Bezeichnung", inp(x, "kreis", { "aria-label": "Stromkreis", inputmode: "text" }), ""), fld("Leitung", inp(x, "leitung", { "aria-label": "Leitung", inputmode: "text", placeholder: "NYM-J 3x1,5" }), "")),
-      h("div", { class: "sub" }, "FI (RCD)"), h("div", { class: "grid" }, ms("fiArt", "Art", FI_ART, "—"), ms("fiTyp", "Typ", FI_TYP, "—"), m("fiIn", "Nennstrom A", { list: "dl-fiin" }), m("fiIdn", "Fehlerstrom mA", { list: "dl-idn" })),
+    rowsBox.append(h("div", { class: "mrow" }, h("h4", {}, "Stromkreis " + (i + 1)), h("div", { class: "grid" }, fld("Kreis (z. B. F1)", inp(x, "kreis", { "aria-label": "Stromkreis", inputmode: "text" }), ""), fld("Leitung", pickInput(r, x, "leitung", "Leitung auswählen", () => projLeitungen(p.id), { ph: "Leitung wählen", label: "Leitung" }), "")),
+      h("div", { style: "margin-top:8px" }, h("label", {}, "Bezeichnung"), inp(x, "bez", { "aria-label": "Bezeichnung", inputmode: "text", placeholder: "z. B. Steckdosen Wohnzimmer" })),
+      h("div", { class: "sub" }, "FI (RCD)"), h("div", { class: "grid" }, ms("fiArt", "Art", S.settings.fiArt, "—"), ms("fiTyp", "Typ", S.settings.fiTyp, "—"), mp("fiIn", "Nennstrom A", ["16", "25", "40", "63"]), mp("fiIdn", "Fehlerstrom mA", ["10", "30", "100", "300", "500"])),
       x.fiArt === "RCBO" ? h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, "RCBO ist FI und LS in einem Gerät. Die LS-Daten bitte trotzdem eintragen.") : null,
-      h("div", { class: "sub" }, "Sicherung (LS)"), h("div", { class: "grid" }, ms("lsChar", "Charakteristik", LS_CHAR, "—"), m("lsIn", "Nennstrom A", { list: "dl-lsin" })),
+      h("div", { class: "sub" }, "Sicherung (LS)"), h("div", { class: "grid" }, ms("lsChar", "Charakteristik", S.settings.lsChar, "—"), mp("lsIn", "Nennstrom A", ["6", "10", "13", "16", "20", "25", "32", "40", "50", "63"])),
       h("div", { class: "sub" }, "Messwerte"), h("div", { class: "grid" }, m("rpe", "R(PE) Ω"), m("riso", "R(ISO) MΩ"), m("rcdMs", "RCD ms (1× IΔn)"), m("rcdMa", "RCD mA (Auslösestrom)"), m("zs", "Z(S) Ω")),
       h("div", { style: "display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap" }, bd, del(pr.rows, i))));
   });
   root.append(sec("pruef", "Messprotokoll Elektro", pr.rows.length ? pr.rows.length + " Stromkreise" : "", h("div", {},
     h("div", { class: "grid", style: "margin-bottom:10px" }, fld("Messgerät", mg, ""), fld("Netzform", sel(pr, "netz", NETZ, "Netzform"), ""), fld("Prüfer", inp(pr, "pruefer", { "aria-label": "Prüfer" }), "")),
-    rowsBox, empty(pr.rows, "Keine Stromkreise."), add(pr.rows, { kreis: "", leitung: "", fiArt: "", fiTyp: "", fiIn: "", fiIdn: "", lsChar: "", lsIn: "", rpe: "", riso: "", rcdMs: "", rcdMa: "", zs: "" }, "+ Stromkreis"),
+    h("div", { class: "grid", style: "margin-bottom:10px" }, fld("Anlage / Verteilung", inp(pr, "anlage", { "aria-label": "Anlagenname", placeholder: "z. B. UV Wohnung 3" }), ""), fld("Ort", inp(pr, "ort", { "aria-label": "Ort", placeholder: "z. B. Flur EG" }), "")),
+    rowsBox, empty(pr.rows, "Keine Stromkreise."), add(pr.rows, { kreis: "", bez: "", leitung: "", fiArt: "", fiTyp: "", fiIn: "", fiIdn: "", lsChar: "", lsIn: "", rpe: "", riso: "", rcdMs: "", rcdMa: "", zs: "" }, "+ Stromkreis"),
     h("p", { class: "muted", style: "font-size:13px" }, "Die Hinweise sind nur eine grobe Orientierung: Isolation mindestens 1 MΩ, RCD-Zeit höchstens 300 ms, Auslösestrom zwischen 50 und 100 % von IΔn, Zs höchstens 230 V geteilt durch den Auslösestrom (B = 5, C = 10, D = 20, K = 14 mal Nennstrom). Sie ersetzen keine Prüfung nach VDE 0100-600."), null), bad > 0));
 
   const area = (obj, key, ph) => { const t = bind(h("textarea", { placeholder: ph }), obj, key); t.value = obj[key] || ""; return h("div", {}, t, S.settings.diktat && SR ? h("div", { class: "chips", style: "margin-top:6px" }, micBtn(t, obj, key, r)) : null); };
-  root.append(sec("besonderes", "Behinderungen und Besonderheiten", r.besonderes ? "ausgefüllt" : "", area(r, "besonderes", "z. B. Stromausfall, Wasserschaden, Verzug durch Vorgewerk, Unfall, Besucher …")));
+  root.append(sec("besonderes", "Anmerkungen", r.besonderes ? "ausgefüllt" : "", area(r, "besonderes", "z. B. Stromausfall, Wasserschaden, Verzug durch Vorgewerk, Unfall, Besucher …")));
   root.append(sec("anordnungen", "Anordnungen und Absprachen", r.anordnungen ? "ausgefüllt" : "", area(r, "anordnungen", "Wer hat was angeordnet? Änderungswünsche des Auftraggebers …")));
 
   const mae = h("div"); r.maengel.forEach((x, i) => { const st = sel(x, "status", ["offen", "erledigt"], "Status"); st.addEventListener("change", () => render());
@@ -421,17 +447,16 @@ function viewReport2(r, p, root, u) {
 }
 function viewDocument(r, p, root) { // abgeschlossener Bericht: sieht aus wie ein Dokument
   root.append(topbar(fmtDate(r.date), () => go("project", p.id), h("span", { class: "pill lock" }, "abgeschlossen")));
-  const doc = h("article", { class: "doc" }); doc.innerHTML = reportHTML(r, p); root.append(doc);
+  const doc = h("article", { class: "doc" }); doc.innerHTML = reportHTML(r, p); doc.querySelectorAll("img[data-fid]").forEach(im => { im.style.cursor = "zoom-in"; im.addEventListener("click", () => viewPhoto(r.fotos.find(f => f.id === im.dataset.fid) || { id: im.dataset.fid })); }); root.append(doc);
   root.append(h("div", { class: "bar" }, h("div", { class: "in" }, h("button", { class: "primary", onclick: () => pdfReport(r, p) }, "PDF"),
     h("button", { onclick: async () => { if (await ask("Bearbeitung aktivieren? Der Bericht ist dann nicht mehr abgeschlossen. Die Unterschriften bleiben erhalten.", "Bearbeiten", false)) { r.locked = false; saveR(r); render(); } } }, "Bearbeiten aktivieren"))));
   return root;
 }
-function copyPrev(r, p) {
-  const prev = reportsOf(p.id).find(x => x.id !== r.id && x.date < r.date && (x.personal || []).length) || reportsOf(p.id).find(x => x.id !== r.id && (x.personal || []).length);
-  if (!prev) return toast("Kein früherer Bericht mit Personal gefunden");
-  r.personal = prev.personal.map(x => ({ ...x, id: uid() })); r.geraete = (prev.geraete || []).map(x => ({ ...x, id: uid() })); saveR(r); render(); toast("Personal und Geräte übernommen");
+function copyPrev(r, p, what) {
+  const has = x => (x[what] || []).some(e => e.name), prev = reportsOf(p.id).find(x => x.id !== r.id && x.date < r.date && has(x)) || reportsOf(p.id).find(x => x.id !== r.id && has(x));
+  if (!prev) return toast("Kein früherer Bericht gefunden");
+  r[what] = prev[what].map(x => ({ ...x, id: uid() })); saveR(r); render(); toast(what === "personal" ? "Personal übernommen" : "Geräte übernommen");
 }
-
 /* ---------- 6. Fotos und Unterschrift ---------- */
 function shrink(file, max, q, type = "image/jpeg") { // Neu zeichnen entfernt EXIF/GPS-Daten
   return new Promise((res, rej) => { const img = new Image(), url = URL.createObjectURL(file);
@@ -474,20 +499,21 @@ async function fetchWeather(r) {
   }, err => toast("Standort nicht verfügbar: " + err.message), { timeout: 12000, maximumAge: 600000 });
 }
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null;
-function micBtn(t, obj, key, r) {
-  const b = h("button", { class: "small", type: "button" }, "Diktieren");
+function dictate(onText) { // ein Satz pro Antippen. Das Diktat endet von selbst nach einer Pause
+  const b = h("button", { class: "small", type: "button" }, "Diktieren"), reset = () => { rec = null; b.textContent = "Diktieren"; };
   b.addEventListener("click", () => {
-    if (rec) { rec.stop(); return; }
-    rec = new SR(); rec.lang = "de-DE"; rec.continuous = true; rec.interimResults = false; b.textContent = "Stopp";
-    rec.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) { t.value = (t.value && !/\s$/.test(t.value) ? t.value + " " : t.value) + e.results[i][0].transcript.trim(); obj[key] = t.value; saveR(r); } };
-    rec.onerror = ev => toast("Diktat nicht möglich: " + ev.error); rec.onend = () => { rec = null; b.textContent = "Diktieren"; }; try { rec.start(); } catch (e) { rec = null; b.textContent = "Diktieren"; }
+    if (rec) { try { rec.stop(); } catch (e) { } return; }
+    const x = new SR(); rec = x; x.lang = "de-DE"; x.continuous = false; x.interimResults = false; x.maxAlternatives = 1;
+    x.onresult = e => { const t = [...e.results].map(q => q[0].transcript).join(" ").trim(); if (t) onText(t); };
+    x.onerror = ev => { if (ev.error === "no-speech") toast("Nichts verstanden. Bitte nochmal."); else if (ev.error !== "aborted") toast("Diktat nicht möglich: " + ev.error); };
+    x.onend = reset; b.textContent = "Zuhören … (antippen = Stopp)"; try { x.start(); } catch (e) { reset(); }
   });
   return b;
 }
-
+const micBtn = (t, obj, key, r) => dictate(txt => { obj[key] = (obj[key] ? obj[key].replace(/\s*$/, " ") : "") + txt; t.value = obj[key]; saveR(r); });
 /* ---------- 8. Export, Druck, Sicherung ---------- */
 async function saveFile(name, blob) {
-  try { const file = new File([blob], name, { type: blob.type }); if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; } } catch (e) { if (e.name === "AbortError") return; }
+  try { const file = new File([blob], name, { type: blob.type }); if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; } } catch (e) { if (e.name === "AbortError") return; }
   const a = h("a", { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 }
 const csvCell = v => { v = String(v == null ? "" : v).replace(/\r?\n/g, " "); return /[;"]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
@@ -559,12 +585,12 @@ async function buildReportPdf(r, p) {
   d.section("Personal"); d.bullets((r.personal || []).filter(x => x.name).map(x => x.name + (x.firma ? " (" + x.firma + ")" : "") + (x.std ? " – " + x.std + " Std." : "")));
   d.section("Geräte und Maschinen"); d.bullets((r.geraete || []).filter(x => x.name).map(x => x.name + (x.std ? " – " + x.std + " Std." : "")));
   d.section("Ausgeführte Leistungen"); d.bullets(leistungenList(r));
-  d.section("Lieferungen"); d.bullets((r.lieferungen || []).filter(x => x.text).map(x => x.text + (x.nr ? " – Lieferschein " + x.nr : "")));
+  d.section("Lieferungen"); d.bullets((r.lieferungen || []).filter(x => x.text).map(x => x.text + (x.menge ? " – " + x.menge + " " + (x.einheit || "") : "") + (x.nr ? " – Lieferschein " + x.nr : "")));
   const zs = (r.zaehler || []).filter(x => x.nr || x.stand); if (zs.length) { d.section("Zählerstände"); d.table([0.18, 0.42, 0.4], ["Art", "Zählernummer", "Stand"], zs.map(x => [x.art, x.nr, (x.stand || "") + " " + (x.einheit || "")]), 9); }
-  if (pr.rows.length) { d.section("Messprotokoll"); d.para("Messgerät: " + (pr.geraet || "–") + "   ·   Netzform: " + (pr.netz || "–") + "   ·   Prüfer: " + (pr.pruefer || "–"), 9, { after: 4 });
+  if (pr.rows.length) { d.section("Messprotokoll"); d.para("Messgerät: " + (pr.geraet || "–") + "   ·   Netzform: " + (pr.netz || "–") + "   ·   Prüfer: " + (pr.pruefer || "–") + (pr.anlage || pr.ort ? "\nAnlage: " + (pr.anlage || "–") + "   ·   Ort: " + (pr.ort || "–") : ""), 9, { after: 4 });
     d.table([0.13, 0.13, 0.17, 0.12, 0.09, 0.09, 0.09, 0.08, 0.1], ["Stromkreis", "Leitung", "FI / LS", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"],
-      pr.rows.map(x => { const e = evalRow(x); return [x.kreis, x.leitung, deviceText(x), x.rpe, x.riso, x.rcdMs, x.rcdMa, x.zs, !e.any ? "" : e.issues.length ? e.issues.join("; ") : "i. O."]; }), 7.5); }
-  d.section("Behinderungen und Besonderheiten"); d.para(r.besonderes || "–", 9.5); d.section("Anordnungen und Absprachen"); d.para(r.anordnungen || "–", 9.5);
+      pr.rows.map(x => { const e = evalRow(x); return [[x.kreis, x.bez].filter(Boolean).join(" "), x.leitung, deviceText(x), x.rpe, x.riso, x.rcdMs, x.rcdMa, x.zs, !e.any ? "" : e.issues.length ? e.issues.join("; ") : "i. O."]; }), 7.5); }
+  d.section("Anmerkungen"); d.para(r.besonderes || "–", 9.5); d.section("Anordnungen und Absprachen"); d.para(r.anordnungen || "–", 9.5);
   d.section("Mängel und offene Punkte"); const mm = (r.maengel || []).filter(m => m.text); if (mm.length) d.table([0.5, 0.2, 0.16, 0.14], ["Mangel", "Verantwortlich", "Frist", "Status"], mm.map(m => [m.text, m.verantw, m.frist ? fmtDate(m.frist) : "", m.status]), 9); else d.para("–", 9.5, { gray: 0.5 });
   const fotos = []; for (const f of r.fotos || []) { const x = await DB.get("photos", f.id); if (x) { try { fotos.push({ im: await jpegFromBlob(x.blob), cap: [f.tag, f.note].filter(Boolean).join(": ") }); } catch (e) { } } }
   if (fotos.length) { d.section("Fotos"); const gap = 10, w = (d.cw - gap) / 2;
@@ -628,13 +654,13 @@ const safeName = s => String(s || "").replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, ""
 function dataJson() { return { v: 2, exported: new Date().toISOString(), projects: S.projects, reports: S.reports, settings: S.settings }; }
 function excelSheets() {
   const pn = id => (proj(id) || {}).name || "", rs = S.reports.slice().sort((a, b) => pn(a.projectId).localeCompare(pn(b.projectId)) || a.date.localeCompare(b.date));
-  const hrs = r => (r.personal || []).reduce((a, x) => a + (num(x.std) || 0), 0), over = [["Baustelle", "Datum", "Wetter", "Beginn", "Ende", "Personenstunden", "Leistungen", "Besonderheiten", "Anordnungen", "Mängel offen", "Fotos", "Abgeschlossen"]];
-  const pers = [["Baustelle", "Datum", "Name", "Firma / Gewerk", "Stunden"]], mess = [["Baustelle", "Datum", "Stromkreis", "Leitung", "FI Art", "FI Typ", "FI Nennstrom A", "FI Fehlerstrom mA", "LS Charakteristik", "LS Nennstrom A", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"]];
+  const hrs = r => (r.personal || []).reduce((a, x) => a + (num(x.std) || 0), 0), over = [["Baustelle", "Datum", "Wetter", "Beginn", "Ende", "Personenstunden", "Leistungen", "Anmerkungen", "Anordnungen", "Mängel offen", "Fotos", "Abgeschlossen"]];
+  const pers = [["Baustelle", "Datum", "Name", "Firma / Gewerk", "Stunden"]], mess = [["Baustelle", "Datum", "Anlage", "Ort", "Kreis", "Bezeichnung", "Leitung", "FI Art", "FI Typ", "FI Nennstrom A", "FI Fehlerstrom mA", "LS Charakteristik", "LS Nennstrom A", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"]];
   const mang = [["Baustelle", "Datum", "Mangel", "Verantwortlich", "Frist", "Status"]], zae = [["Baustelle", "Datum", "Art", "Zählernummer", "Stand", "Einheit"]];
   rs.forEach(r => { const P = pn(r.projectId);
     over.push([P, r.date, wLabel(r.weather), r.von, r.bis, hrs(r), leistungenList(r).join("; "), r.besonderes, r.anordnungen, (r.maengel || []).filter(m => m.status !== "erledigt").length, (r.fotos || []).length, r.locked ? "ja" : "nein"]);
     (r.personal || []).forEach(x => pers.push([P, r.date, x.name, x.firma, num(x.std) == null ? x.std : num(x.std)]));
-    ((r.pruef || {}).rows || []).forEach(x => { const e = evalRow(x), n = k => num(x[k]) == null ? x[k] : num(x[k]); mess.push([P, r.date, x.kreis, x.leitung, x.fiArt, x.fiTyp, n("fiIn"), n("fiIdn"), x.lsChar, n("lsIn"), n("rpe"), n("riso"), n("rcdMs"), n("rcdMa"), n("zs"), e.issues.join("; ")]); });
+    ((r.pruef || {}).rows || []).forEach(x => { const e = evalRow(x), n = k => num(x[k]) == null ? x[k] : num(x[k]); mess.push([P, r.date, (r.pruef || {}).anlage, (r.pruef || {}).ort, x.kreis, x.bez, x.leitung, x.fiArt, x.fiTyp, n("fiIn"), n("fiIdn"), x.lsChar, n("lsIn"), n("rpe"), n("riso"), n("rcdMs"), n("rcdMa"), n("zs"), e.issues.join("; ")]); });
     (r.maengel || []).forEach(m => mang.push([P, r.date, m.text, m.verantw, m.frist, m.status])); (r.zaehler || []).forEach(z => zae.push([P, r.date, z.art, z.nr, num(z.stand) == null ? z.stand : num(z.stand), z.einheit]));
   });
   return [{ name: "Berichte", rows: over }, { name: "Personal", rows: pers }, { name: "Messwerte", rows: mess }, { name: "Mängel", rows: mang }, { name: "Zählerstände", rows: zae }];
@@ -728,14 +754,12 @@ async function viewPhoto(f) { // einziger Ort, an dem gezoomt werden darf (zwei 
   const ov = h("div", { class: "fs photo", role: "dialog", "aria-modal": "true", "aria-label": "Foto" }, stage, f.note ? h("p", { style: "color:#fff;padding:0 12px;margin:6px 0" }, f.note) : null, h("div", { class: "acts" }, h("button", { class: "primary", onclick: close }, "Schließen")));
   document.body.append(ov); document.body.style.overflow = "hidden";
 }
-function micAdd(r) { // Diktat: Ergebnis wird als neue Tätigkeit angehängt
-  const tmp = { t: "" }, t = { value: "" }, b = micBtn(t, tmp, "t", { }); const orig = b.onclick; let n = 0;
-  const obs = setInterval(() => { if (t.value && t.value !== tmp.done) { tmp.done = t.value; const v = t.value.trim(); t.value = ""; if (v) { const e = r.leistungen.find(x => !x.text); if (e) e.text = v; else r.leistungen.push({ id: uid(), text: v }); saveR(r); render(); } } if (++n > 6000) clearInterval(obs); }, 400);
-  return b;
+function micAdd(r) { // Diktat: Ergebnis wird als neue Tätigkeit eingetragen
+  return dictate(v => { const e = r.leistungen.find(x => !x.text); if (e) e.text = v; else r.leistungen.push({ id: uid(), text: v }); saveR(r); render(); });
 }
 /* ---------- 8b. Dokument-Ansicht und PDF ---------- */
 function reportHTML(r, p) { // Dokumentansicht. Fotos und Unterschriften bleiben auf dem Gerät (blob:/data:)
-  const li = a => { a = a.filter(x => x.name || x.text); return a.length ? "<ul>" + a.map(x => "<li>" + esc(x.name || x.text) + (x.firma ? " (" + esc(x.firma) + ")" : "") + (x.std ? " – " + esc(x.std) + " Std." : "") + (x.nr ? " – LS " + esc(x.nr) : "") + "</li>").join("") + "</ul>" : "<p class=m>–</p>"; };
+  const li = a => { a = a.filter(x => x.name || x.text); return a.length ? "<ul>" + a.map(x => "<li>" + esc(x.name || x.text) + (x.firma ? " (" + esc(x.firma) + ")" : "") + (x.std ? " – " + esc(x.std) + " Std." : "") + (x.menge ? " – " + esc(x.menge) + " " + esc(x.einheit || "") : "") + (x.nr ? " – LS " + esc(x.nr) : "") + "</li>").join("") + "</ul>" : "<p class=m>–</p>"; };
   const txt = s => s ? "<p>" + esc(s).replace(/\n/g, "<br>") + "</p>" : "<p class=m>–</p>";
   const tbl = (head, rows) => rows.length ? "<table><tr>" + head.map(x => "<th>" + esc(x) + "</th>").join("") + "</tr>" + rows.map(c => "<tr>" + c.map(x => "<td>" + esc(x) + "</td>").join("") + "</tr>").join("") + "</table>" : "<p class=m>–</p>";
   const s = S.settings, pr = r.pruef || { rows: [] }, le = leistungenList(r);
@@ -743,10 +767,10 @@ function reportHTML(r, p) { // Dokumentansicht. Fotos und Unterschriften bleiben
     "<table><tr><th>Datum</th><td>" + esc(fmtDate(r.date)) + "</td><th>Arbeitszeit</th><td>" + esc(r.von) + " – " + esc(r.bis) + "</td></tr><tr><th>Wetter</th><td>" + esc(wLabel(r.weather) || "–") + "</td><th>Wind</th><td>" + esc(r.weather.wind || "–") + "</td></tr></table>" +
     "<h2>Personal</h2>" + li(r.personal) + "<h2>Geräte und Maschinen</h2>" + li(r.geraete) + "<h2>Ausgeführte Leistungen</h2>" + (le.length ? "<ul>" + le.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "<p class=m>–</p>") + "<h2>Lieferungen</h2>" + li(r.lieferungen) +
     ((r.zaehler || []).some(x => x.nr || x.stand) ? "<h2>Zählerstände</h2>" + tbl(["Art", "Zähler-Nr.", "Stand"], r.zaehler.filter(x => x.nr || x.stand).map(x => [x.art, x.nr, (x.stand || "") + (x.einheit ? " " + x.einheit : "")])) : "") +
-    (pr.rows.length ? "<h2>Messprotokoll</h2><p>Messgerät: " + esc(pr.geraet || "–") + " · Netzform: " + esc(pr.netz || "–") + " · Prüfer: " + esc(pr.pruefer || "–") + "</p>" + tbl(["Kreis", "Schutz", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"], pr.rows.map(x => { const e = evalRow(x); return [[x.kreis, x.leitung].filter(Boolean).join(" · "), deviceText(x), x.rpe, x.riso, x.rcdMs, x.rcdMa, x.zs, !e.any ? "" : e.issues.length ? e.issues.join(", ") : "i. O."]; })) : "") +
-    "<h2>Behinderungen und Besonderheiten</h2>" + txt(r.besonderes) + "<h2>Anordnungen und Absprachen</h2>" + txt(r.anordnungen) +
+    (pr.rows.length ? "<h2>Messprotokoll</h2><p>Messgerät: " + esc(pr.geraet || "–") + " · Netzform: " + esc(pr.netz || "–") + " · Prüfer: " + esc(pr.pruefer || "–") + (pr.anlage || pr.ort ? "<br>Anlage: " + esc(pr.anlage || "–") + " · Ort: " + esc(pr.ort || "–") : "") + "</p>" + tbl(["Kreis", "Schutz", "R(PE) Ω", "R(ISO) MΩ", "RCD ms", "RCD mA", "Z(S) Ω", "Hinweis"], pr.rows.map(x => { const e = evalRow(x); return [[x.kreis, x.bez, x.leitung].filter(Boolean).join(" · "), deviceText(x), x.rpe, x.riso, x.rcdMs, x.rcdMa, x.zs, !e.any ? "" : e.issues.length ? e.issues.join(", ") : "i. O."]; })) : "") +
+    "<h2>Anmerkungen</h2>" + txt(r.besonderes) + "<h2>Anordnungen und Absprachen</h2>" + txt(r.anordnungen) +
     "<h2>Mängel und offene Punkte</h2>" + tbl(["Mangel", "Verantwortlich", "Frist", "Status"], (r.maengel || []).filter(m => m.text).map(m => [m.text, m.verantw, m.frist ? fmtDate(m.frist) : "", m.status])) +
-    "<h2>Fotos</h2>" + ((r.fotos || []).length ? '<div class="ph">' + r.fotos.map(f => PU[f.id] ? '<figure><img src="' + PU[f.id] + '" alt=""><figcaption>' + esc([f.tag, f.note].filter(Boolean).join(": ")) + "</figcaption></figure>" : "").join("") + "</div>" : "<p class=m>–</p>") +
+    "<h2>Fotos</h2>" + ((r.fotos || []).length ? '<div class="ph">' + r.fotos.map(f => PU[f.id] ? '<figure><img data-fid="' + f.id + '" src="' + PU[f.id] + '" alt=""><figcaption>' + esc([f.tag, f.note].filter(Boolean).join(": ")) + "</figcaption></figure>" : "").join("") + "</div>" : "<p class=m>–</p>") +
     '<h2>Unterschriften</h2><div class="sg"><div>' + (r.signBL ? '<img src="' + r.signBL + '" alt="">' : "<br><br>") + "<br>Bauleiter / Ersteller" + (r.signBLAt ? "<br><small>" + esc(fmtDT(r.signBLAt)) + "</small>" : "") + "</div><div>" + (r.signAG ? '<img src="' + r.signAG + '" alt="">' : "<br><br>") + "<br>Auftraggeber" + (r.signAGAt ? "<br><small>" + esc(fmtDT(r.signAGAt)) + "</small>" : "") + "</div></div>" +
     '<p class="m"><small>Erstellt ' + esc(fmtDT(r.created)) + (r.lockedAt ? ", abgeschlossen " + esc(fmtDT(r.lockedAt)) : "") + ".</small></p>";
 }
@@ -754,7 +778,7 @@ async function pdfReport(r, p) { // echte PDF-Datei. Auf dem iPhone öffnet sich
   try { await flush(); toast("PDF wird erstellt …"); const blob = await buildReportPdf(r, p); await saveFile("Bautagebuch " + r.date + " " + safeName(p.name) + ".pdf", blob); } catch (e) { console.error(e); toast("PDF fehlgeschlagen: " + e.message); }
 }
 function exportCSV(p) {
-  const rows = [["Datum", "Wetter", "Arbeitsbeginn", "Arbeitsende", "Personal (Std.)", "Personenstunden", "Geräte", "Leistungen", "Lieferungen", "Zählerstände", "Besonderheiten", "Anordnungen", "Mängel offen", "Mängel gesamt", "Fotos", "Abgeschlossen"]];
+  const rows = [["Datum", "Wetter", "Arbeitsbeginn", "Arbeitsende", "Personal (Std.)", "Personenstunden", "Geräte", "Leistungen", "Lieferungen", "Zählerstände", "Anmerkungen", "Anordnungen", "Mängel offen", "Mängel gesamt", "Fotos", "Abgeschlossen"]];
   reportsOf(p.id).slice().reverse().forEach(r => rows.push([r.date, wLabel(r.weather), r.von, r.bis, (r.personal || []).map(x => x.name + " " + (x.std || "")).join(", "), (r.personal || []).reduce((a, x) => a + (num(x.std) || 0), 0), (r.geraete || []).map(x => x.name).join(", "), leistungenList(r).join("; "),
     (r.lieferungen || []).map(x => x.text + (x.nr ? " LS " + x.nr : "")).join(", "), (r.zaehler || []).map(x => x.art + " " + x.nr + ": " + x.stand + " " + (x.einheit || "")).join(", "), r.besonderes, r.anordnungen, (r.maengel || []).filter(m => m.status !== "erledigt").length, (r.maengel || []).length, (r.fotos || []).length, r.locked ? "ja" : "nein"]));
   saveFile("Bautagebuch " + safeName(p.name) + ".csv", new Blob(["﻿" + rows.map(r => r.map(csvCell).join(";")).join("\r\n")], { type: "text/csv" }));
@@ -763,6 +787,10 @@ function exportCSV(p) {
 ["gesturestart", "gesturechange", "gestureend"].forEach(t => document.addEventListener(t, e => e.preventDefault())); // iOS: Zwei-Finger-Zoom
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && !e.target.closest(".fs.photo")) e.preventDefault(); }, { passive: false });
 let _lt = 0; document.addEventListener("touchend", e => { const n = Date.now(); if (n - _lt < 350 && !e.target.closest(".fs.photo") && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) e.preventDefault(); _lt = n; }, { passive: false });
+let _sx = null, _sy = 0, _st = null; // Wischen nach rechts = zurück
+document.addEventListener("touchstart", e => { if (e.touches.length !== 1) { _sx = null; return; } _sx = e.touches[0].clientX; _sy = e.touches[0].clientY; _st = e.target; }, { passive: true });
+document.addEventListener("touchend", e => { if (_sx == null) return; const t = e.changedTouches[0], dx = t.clientX - _sx, dy = t.clientY - _sy; _sx = null;
+  if (dx > 90 && Math.abs(dy) < 60 && dx > 2 * Math.abs(dy) && !document.querySelector(".fs,.modal") && !(_st && _st.closest && _st.closest("input,textarea,select,canvas,.chips"))) { const b = document.querySelector("header.top .back"); if (b) b.click(); } }, { passive: true });
 async function checkUpdate() { // genau eine Abfrage beim Start. Es werden keine Daten gesendet, nur version.json von dieser App geladen
   try { const res = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!res.ok) return; const j = await res.json(); const vn = s => String(s).split(".").map(Number);
     const a = vn(j.version), b = vn(VERSION); if (a.some((x, i) => x > b[i]) && (a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2]))))) {
@@ -779,7 +807,7 @@ function viewSettings() {
   root.append(card("Du und dein Betrieb", h("p", { class: "muted" }, "Erscheint im Bericht und als Standard bei neuen Baustellen."), h("label", { for: "s-name" }, "Name"), nm, h("div", { style: "height:8px" }), h("label", { for: "s-firma" }, "Firma"), fi,
     h("div", { style: "margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap" }, s.logo ? h("img", { src: s.logo, alt: "Logo", style: "max-height:44px;background:#fff;border:1px solid var(--line)" }) : null, logoIn, h("button", { class: "small", onclick: () => logoIn.click() }, s.logo ? "Logo ändern" : "Logo hinzufügen"), s.logo ? h("button", { class: "small danger", onclick: () => { s.logo = ""; saveSettings(); flush().then(() => render()); } }, "Logo entfernen") : null)));
   const listCard = (title, info, key, ph) => { const ta = h("textarea", { "aria-label": title, placeholder: ph }); ta.value = (s[key] || []).join("\n"); ta.addEventListener("input", () => { s[key] = ta.value.split("\n").map(x => x.trim()).filter(Boolean); saveSettings(); }); return card(title, h("p", { class: "muted" }, info), ta); };
-  root.append(listCard("Meine Tätigkeiten", "Zusätzlich zur Standardliste für Elektriker. Neue Tätigkeiten im Bericht landen automatisch hier. Eine Zeile pro Tätigkeit.", "eigeneTaetigkeiten", "z. B. Zähler gesetzt"), listCard("Meine Messgeräte", "Eine Zeile pro Gerät. Das erste ist die Vorauswahl im Messprotokoll.", "messgeraete", "HT Combi G3"));
+  root.append(listCard("Meine Tätigkeiten", "Zusätzlich zur Standardliste für Elektriker. Neue Tätigkeiten im Bericht landen automatisch hier. Eine Zeile pro Tätigkeit.", "eigeneTaetigkeiten", "z. B. Zähler gesetzt"), listCard("Meine Messgeräte", "Eine Zeile pro Gerät. Das erste ist die Vorauswahl im Messprotokoll.", "messgeraete", "HT Combi G3"), listCard("FI-Arten", "Auswahl im Messprotokoll. Eine Zeile pro Eintrag.", "fiArt", "RCCB"), listCard("FI-Typen", "Auswahl im Messprotokoll. Eine Zeile pro Eintrag.", "fiTyp", "A"), listCard("LS-Charakteristiken", "Auswahl im Messprotokoll. Eine Zeile pro Eintrag.", "lsChar", "B"));
   const th = h("select", { id: "s-th", "aria-label": "Darstellung" }, h("option", { value: "auto" }, "Wie das Handy"), h("option", { value: "light" }, "Hell"), h("option", { value: "dark" }, "Dunkel")); th.value = s.theme; th.addEventListener("change", () => { s.theme = th.value; saveSettings(); applyTheme(); });
   root.append(card("Darstellung", th));
   const opt = (key, label, info, why) => { const cb = h("input", { type: "checkbox", id: "o-" + key, checked: s[key] ? true : null }); cb.addEventListener("change", async () => { if (cb.checked) { await inform(label, why); } s[key] = cb.checked; saveSettings(); await flush(); });
