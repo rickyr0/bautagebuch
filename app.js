@@ -7,7 +7,7 @@
    5. Ansichten (Start, Baustelle, Bericht, Einstellungen)   6. Fotos, Unterschrift
    7. Wetter, Diktat   8. Export, Druck, Sicherung   9. Start
    ============================================================================ */
-const VERSION = "1.9.0";
+const VERSION = "1.9.1";
 const $app = document.getElementById("app");
 
 /* ---------- 1. Hilfsfunktionen ---------- */
@@ -170,9 +170,14 @@ async function newRecoveryWithPin() {
 /* Face ID / Touch ID über den Browser (WebAuthn). Die Prüfung macht das Betriebssystem. Es werden keine Daten gesendet. */
 const bioAvail = async () => !!(window.PublicKeyCredential && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false));
 async function bioEnable() {
-  try { const c = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: "Bautagebuch" }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "bautagebuch", displayName: "Bautagebuch" },
-      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }], authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required" }, timeout: 60000 } });
-    S.settings.faceId = toB64(c.rawId); saveSettings(); await flush(); toast("Face ID ist eingerichtet"); render(); } catch (e) { toast("Face ID konnte nicht eingerichtet werden"); }
+  const opts = (res) => ({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { id: location.hostname, name: "Bautagebuch" }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "bautagebuch", displayName: "Bautagebuch" },
+    pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }], authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: res }, attestation: "none", timeout: 120000 } });
+  let c, err;
+  for (const res of ["preferred", "discouraged"]) { try { c = await navigator.credentials.create(opts(res)); break; } catch (e) { err = e; if (e && e.name === "NotAllowedError" && /gesture|activated/i.test(e.message || "")) break; } }
+  if (c) { S.settings.faceId = toB64(c.rawId); saveSettings(); await flush(); toast("Face ID ist eingerichtet"); render(); return; }
+  const txt = (err && err.name || "Fehler") + (err && err.message ? ": " + err.message : ""); let m;
+  m = modal([h("h2", { style: "margin-bottom:8px" }, "Face ID konnte nicht eingerichtet werden"), h("p", {}, "Prüfe auf dem iPhone: Einstellungen > dein Name > iCloud > Passwörter und Schlüsselbund muss an sein, und Face ID muss für Passwörter erlaubt sein. Öffne die App danach neu und versuche es noch einmal."),
+    h("p", { class: "muted", style: "font-size:13px;word-break:break-word" }, "Technische Meldung: " + txt), h("p", { class: "muted", style: "font-size:13px" }, "Wenn es weiter nicht geht, bleibt die PIN. Die Sperre deines Handys schützt zusätzlich."), h("div", { class: "acts" }, h("button", { class: "primary", onclick: () => m.remove() }, "OK"))]);
 }
 async function bioUnlock() { try { await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: "public-key", id: fromB64(S.settings.faceId), transports: ["internal"] }], userVerification: "required", timeout: 60000 } }); return true; } catch (e) { return false; } }
 async function wipeAll() { for (const st of ["projects", "reports", "photos", "kv"]) await DB.clear(st); Object.keys(PU).forEach(k => { URL.revokeObjectURL(PU[k]); delete PU[k]; }); pending.clear(); await loadAll(); applyTheme(); }
@@ -787,34 +792,70 @@ async function buildReportPdf(r, p) {
 /* ---------- ZIP und Excel (eigener Code, keine Fremdbibliothek) ---------- */
 const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
-function zipStore(files) { // ZIP ohne Kompression (Fotos und PDFs sind schon komprimiert)
+/* AES-256 für ZIP (WinZip-AES, "AE-2"): wird von 7-Zip, Keka, The Unarchiver, WinRAR und libarchive geöffnet. Eigener Code, keine Fremdbibliothek. */
+const AESX = (() => {
+  const sb = new Uint8Array(256), te = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)], rot = (x, n) => ((x << n) | (x >>> (8 - n))) & 255;
+  let p = 1, q = 1; do { p = p ^ ((p << 1) & 255) ^ (p & 128 ? 27 : 0); q ^= q << 1; q ^= q << 2; q ^= q << 4; q &= 255; if (q & 128) q ^= 9; sb[p] = (q ^ rot(q, 1) ^ rot(q, 2) ^ rot(q, 3) ^ rot(q, 4) ^ 99) & 255; } while (p !== 1); sb[0] = 99;
+  for (let i = 0; i < 256; i++) { const x = sb[i], x2 = (x << 1) ^ (x & 128 ? 27 : 0), w = ((x2 & 255) << 24) | (x << 16) | (x << 8) | ((x2 ^ x) & 255); te[0][i] = w >>> 0; te[1][i] = ((w >>> 8) | (w << 24)) >>> 0; te[2][i] = ((w >>> 16) | (w << 16)) >>> 0; te[3][i] = ((w >>> 24) | (w << 8)) >>> 0; }
+  const expand = key => { const w = new Uint32Array(60), sub = t => ((sb[t >>> 24] << 24) | (sb[(t >>> 16) & 255] << 16) | (sb[(t >>> 8) & 255] << 8) | sb[t & 255]) >>> 0; let rc = 1;
+    for (let i = 0; i < 8; i++) w[i] = ((key[4 * i] << 24) | (key[4 * i + 1] << 16) | (key[4 * i + 2] << 8) | key[4 * i + 3]) >>> 0;
+    for (let i = 8; i < 60; i++) { let t = w[i - 1]; if (i % 8 === 0) { t = (sub(((t << 8) | (t >>> 24)) >>> 0) ^ (rc << 24)) >>> 0; rc = (rc << 1) ^ (rc & 128 ? 27 : 0); } else if (i % 8 === 4) t = sub(t); w[i] = (w[i - 8] ^ t) >>> 0; } return w; };
+  // CTR wie bei WinZip: 16-Byte-Zähler, Little-Endian, beginnt bei 1. data wird an Ort und Stelle ver- bzw. entschlüsselt (gleiche Operation).
+  const ctr = (key, data) => { const rk = expand(key), [t0, t1, t2, t3] = te, n = data.length; let c = 1;
+    for (let o = 0; o < n; o += 16, c++) {
+      let s0 = (((c & 255) << 24) | (((c >>> 8) & 255) << 16) | (((c >>> 16) & 255) << 8) | ((c >>> 24) & 255)) ^ rk[0], s1 = rk[1], s2 = rk[2], s3 = rk[3], a, b, d, e;
+      for (let r = 1; r < 14; r++) { const k = 4 * r;
+        a = t0[s0 >>> 24] ^ t1[(s1 >>> 16) & 255] ^ t2[(s2 >>> 8) & 255] ^ t3[s3 & 255] ^ rk[k]; b = t0[s1 >>> 24] ^ t1[(s2 >>> 16) & 255] ^ t2[(s3 >>> 8) & 255] ^ t3[s0 & 255] ^ rk[k + 1];
+        d = t0[s2 >>> 24] ^ t1[(s3 >>> 16) & 255] ^ t2[(s0 >>> 8) & 255] ^ t3[s1 & 255] ^ rk[k + 2]; e = t0[s3 >>> 24] ^ t1[(s0 >>> 16) & 255] ^ t2[(s1 >>> 8) & 255] ^ t3[s2 & 255] ^ rk[k + 3]; s0 = a; s1 = b; s2 = d; s3 = e; }
+      const f0 = ((sb[s0 >>> 24] << 24) | (sb[(s1 >>> 16) & 255] << 16) | (sb[(s2 >>> 8) & 255] << 8) | sb[s3 & 255]) ^ rk[56], f1 = ((sb[s1 >>> 24] << 24) | (sb[(s2 >>> 16) & 255] << 16) | (sb[(s3 >>> 8) & 255] << 8) | sb[s0 & 255]) ^ rk[57],
+        f2 = ((sb[s2 >>> 24] << 24) | (sb[(s3 >>> 16) & 255] << 16) | (sb[(s0 >>> 8) & 255] << 8) | sb[s1 & 255]) ^ rk[58], f3 = ((sb[s3 >>> 24] << 24) | (sb[(s0 >>> 16) & 255] << 16) | (sb[(s1 >>> 8) & 255] << 8) | sb[s2 & 255]) ^ rk[59];
+      const m = Math.min(16, n - o), ks = [f0 >>> 24, f0 >>> 16, f0 >>> 8, f0, f1 >>> 24, f1 >>> 16, f1 >>> 8, f1, f2 >>> 24, f2 >>> 16, f2 >>> 8, f2, f3 >>> 24, f3 >>> 16, f3 >>> 8, f3];
+      for (let i = 0; i < m; i++) data[o + i] ^= ks[i] & 255; } return data; };
+  return { ctr };
+})();
+async function zipKeys(pw, salt) { // PBKDF2-HMAC-SHA1, 1000 Runden (so schreibt es das ZIP-Format vor): 32 Byte AES, 32 Byte HMAC, 2 Byte Prüfwert
+  const km = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]), bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 1000, hash: "SHA-1" }, km, 528));
+  return { aes: bits.slice(0, 32), mac: bits.slice(32, 64), pv: bits.slice(64, 66) };
+}
+const hmac10 = async (keyBytes, data) => new Uint8Array(await crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]), data)).slice(0, 10);
+async function zipStore(files, password) { // ZIP ohne Kompression (Fotos und PDFs sind schon komprimiert). Mit Passwort: jede Datei AES-256-verschlüsselt.
   const enc = new TextEncoder(), chunks = [], central = [], dt = new Date(); let off = 0;
   const time = (dt.getHours() << 11) | (dt.getMinutes() << 5) | (dt.getSeconds() >> 1), date = ((dt.getFullYear() - 1980) << 9) | ((dt.getMonth() + 1) << 5) | dt.getDate();
   for (const f of files) {
-    const name = enc.encode(f.name), crc = crc32(f.data), sz = f.data.length, lh = new DataView(new ArrayBuffer(30));
-    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(10, time, true); lh.setUint16(12, date, true); lh.setUint32(14, crc, true); lh.setUint32(18, sz, true); lh.setUint32(22, sz, true); lh.setUint16(26, name.length, true);
-    chunks.push(new Uint8Array(lh.buffer), name, f.data);
-    const ch = new DataView(new ArrayBuffer(46)); ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(12, time, true); ch.setUint16(14, date, true);
-    ch.setUint32(16, crc, true); ch.setUint32(20, sz, true); ch.setUint32(24, sz, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true); central.push(new Uint8Array(ch.buffer), name); off += 30 + name.length + sz;
+    const name = enc.encode(f.name); let data = f.data, crc = crc32(f.data), method = 0, flags = 0x0800, extra = new Uint8Array(0), ver = 20;
+    if (password) { const salt = crypto.getRandomValues(new Uint8Array(16)), k = await zipKeys(password, salt), ct = AESX.ctr(k.aes, f.data.slice()), mac = await hmac10(k.mac, ct);
+      data = new Uint8Array(16 + 2 + ct.length + 10); data.set(salt, 0); data.set(k.pv, 16); data.set(ct, 18); data.set(mac, 18 + ct.length);
+      extra = new Uint8Array([0x01, 0x99, 7, 0, 2, 0, 0x41, 0x45, 3, 0, 0]); method = 99; flags |= 1; crc = 0; ver = 51; }
+    const sz = data.length, lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, ver, true); lh.setUint16(6, flags, true); lh.setUint16(8, method, true); lh.setUint16(10, time, true); lh.setUint16(12, date, true); lh.setUint32(14, crc, true); lh.setUint32(18, sz, true); lh.setUint32(22, f.data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, extra.length, true);
+    chunks.push(new Uint8Array(lh.buffer), name, extra, data);
+    const ch = new DataView(new ArrayBuffer(46)); ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, ver, true); ch.setUint16(6, ver, true); ch.setUint16(8, flags, true); ch.setUint16(10, method, true); ch.setUint16(12, time, true); ch.setUint16(14, date, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, sz, true); ch.setUint32(24, f.data.length, true); ch.setUint16(28, name.length, true); ch.setUint16(30, extra.length, true); ch.setUint32(42, off, true); central.push(new Uint8Array(ch.buffer), name, extra); off += 30 + name.length + extra.length + sz;
   }
   let csz = 0; central.forEach(c => csz += c.length); const end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, csz, true); end.setUint32(16, off, true);
   return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
 }
-async function zipRead(file) {
+async function zipIsEncrypted(file) { const buf = new Uint8Array(await file.slice(0, 40).arrayBuffer()); return buf.length > 8 && (buf[6] & 1) === 1; }
+async function zipRead(file, password) { // liest ZIP (gespeichert, deflate, AES-verschlüsselt). Wirft "PASSWORD", wenn das Passwort fehlt oder falsch ist.
   const buf = new Uint8Array(await file.arrayBuffer()), dv = new DataView(buf.buffer), dec = new TextDecoder(), out = {}; let e = buf.length - 22;
   while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error("Das ist keine ZIP-Datei");
   const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true);
   for (let i = 0; i < n; i++) {
-    const method = dv.getUint16(p + 10, true), csz = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+    let method = dv.getUint16(p + 10, true); const flags = dv.getUint16(p + 8, true), csz = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
     const name = dec.decode(buf.subarray(p + 46, p + 46 + nl)), start = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true); let data = buf.subarray(start, start + csz);
+    if (flags & 1) { if (method !== 99) throw new Error("Dieses Passwort-Verfahren wird nicht unterstützt (nur AES-256)"); if (!password) throw new Error("PASSWORD");
+      let ex = p + 46 + nl, actual = -1; for (const exEnd = ex + xl; ex + 4 <= exEnd;) { const id = dv.getUint16(ex, true), sz = dv.getUint16(ex + 2, true); if (id === 0x9901) { if (dv.getUint8(ex + 8) !== 3) throw new Error("Nur AES-256 wird unterstützt"); actual = dv.getUint16(ex + 9, true); } ex += 4 + sz; } if (actual < 0) throw new Error("Beschädigte ZIP-Datei");
+      const salt = data.subarray(0, 16), k = await zipKeys(password, salt); if (k.pv[0] !== data[16] || k.pv[1] !== data[17]) throw new Error("PASSWORD");
+      const ct = data.slice(18, data.length - 10), mac = await hmac10(k.mac, ct); for (let t = 0; t < 10; t++) if (mac[t] !== data[data.length - 10 + t]) throw new Error("PASSWORD");
+      data = AESX.ctr(k.aes, ct); method = actual; }
     if (method === 8) { const ds = new DecompressionStream("deflate-raw"), w = ds.writable.getWriter(); w.write(data); w.close(); data = new Uint8Array(await new Response(ds.readable).arrayBuffer()); } else if (method !== 0) throw new Error("ZIP-Verfahren wird nicht unterstützt");
     out[name] = data; p += 46 + nl + xl + cl;
   } return out;
 }
 const xmlEsc = s => String(s == null ? "" : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function colName(i) { let s = ""; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
-function makeXlsx(sheets) { // sheets: [{name, rows:[[Zelle,...]]}], erste Zeile = Überschrift. Zahlen bleiben Zahlen.
+async function makeXlsx(sheets) { // sheets: [{name, rows:[[Zelle,...]]}], erste Zeile = Überschrift. Zahlen bleiben Zahlen.
   const enc = new TextEncoder(), files = [], add = (n, t) => files.push({ name: n, data: enc.encode(t) }), X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', NS = "http://schemas.openxmlformats.org/";
   add("[Content_Types].xml", X + '<Types xmlns="' + NS + 'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + sheets.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("") + "</Types>");
   add("_rels/.rels", X + '<Relationships xmlns="' + NS + 'package/2006/relationships"><Relationship Id="rId1" Type="' + NS + 'officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
@@ -826,7 +867,7 @@ function makeXlsx(sheets) { // sheets: [{name, rows:[[Zelle,...]]}], erste Zeile
     const rows = sh.rows.map((r, ri) => '<row r="' + (ri + 1) + '">' + r.map((v, ci) => { const ref = colName(ci) + (ri + 1), st = ri === 0 ? ' s="1"' : ""; if (v === "" || v == null) return ""; return typeof v === "number" && isFinite(v) ? '<c r="' + ref + '"' + st + "><v>" + v + "</v></c>" : '<c r="' + ref + '"' + st + ' t="inlineStr"><is><t xml:space="preserve">' + xmlEsc(v) + "</t></is></c>"; }).join("") + "</row>").join("");
     add("xl/worksheets/sheet" + (si + 1) + ".xml", X + '<worksheet xmlns="' + NS + 'spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>' + widths.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join("") + "</cols><sheetData>" + rows + "</sheetData></worksheet>");
   });
-  return zipStore(files);
+  return await zipStore(files);
 }
 
 /* ---------- Sicherung: verschlüsselt (Passwort) oder lesbares ZIP ---------- */
@@ -845,50 +886,37 @@ function excelSheets() {
   });
   return [{ name: "Berichte", rows: over }, { name: "Personal", rows: pers }, { name: "Messwerte", rows: mess }, { name: "Mängel", rows: mang }, { name: "Zählerstände", rows: zae }];
 }
-function backupDialog() {
-  let m; m = modal([h("h2", { style: "margin-bottom:10px" }, "Sicherung erstellen"),
-    h("p", { class: "muted" }, "Die Sicherung enthält Namen, Fotos und Unterschriften. Wähle, wie sie geschützt werden soll."),
-    h("button", { class: "primary", style: "width:100%;margin-bottom:6px", onclick: () => { m.remove(); backupEncrypted(); } }, "Verschlüsselt sichern (empfohlen)"),
-    h("p", { class: "muted", style: "font-size:13px;margin:0 0 14px" }, "Gleicher Inhalt wie das ZIP (Berichte als PDF, Fotos, Excel, Daten), aber mit Passwort geschützt. Lässt sich nur in dieser App wieder einlesen."),
-    h("button", { style: "width:100%;margin-bottom:6px", onclick: () => { m.remove(); backupPlain(); } }, "Ohne Passwort (lesbares ZIP)"),
-    h("p", { class: "muted", style: "font-size:13px;margin:0" }, "Berichte als PDF, Fotos, Excel und Daten. Lässt sich auf jedem Gerät ohne Zusatzprogramm öffnen, aber jeder mit der Datei kann alles lesen."),
-    h("div", { class: "acts" }, h("button", { onclick: () => m.remove() }, "Abbrechen"))]);
-}
-const exportBackup = backupDialog;
+const exportBackup = () => backupZip();
 async function backupDone() { S.settings.lastBackup = new Date().toISOString(); saveSettings(); await flush(); render(); }
-async function buildBackupZip() { // gleicher Inhalt für beide Varianten: Berichte (PDF), Fotos, Excel, Wiederherstellungsdaten
+async function buildBackupZip(password) { // alles in einer ZIP: Wiederherstellungsdaten, Excel, Bilder / Berichte / Mängelbehebungen je Baustelle und Datum
   await flush(); const enc = new TextEncoder(), files = [], used = new Set(); let i = 0;
   const uniq = n => { let k = n, c = 2; while (used.has(k)) k = n.replace(/(\.\w+)$/, "_" + c++ + "$1"); used.add(k); return k; };
-  const rs = S.reports.slice().sort((a, b) => a.date.localeCompare(b.date));
+  const rs = S.reports.slice().sort((a, b) => a.date.localeCompare(b.date)), blobBytes = async b => new Uint8Array(await b.arrayBuffer());
+  files.push({ name: "bautagebuch-daten.json", data: enc.encode(JSON.stringify(dataJson())) });
+  files.push({ name: "Auswertung.xlsx", data: await blobBytes(await makeXlsx(excelSheets())) });
   for (const r of rs) { i++; toast("Bericht " + i + " von " + rs.length + " …"); const p = proj(r.projectId) || { name: "Baustelle" }, dir = safeName(p.name);
-    files.push({ name: uniq("Berichte/" + dir + "/" + r.date + ".pdf"), data: new Uint8Array(await (await buildReportPdf(r, p)).arrayBuffer()) });
-    for (const m of maengelOf(r).filter(x => x.status === "erledigt" && x.fix)) files.push({ name: uniq("Berichte/" + dir + "/" + r.date + "_Behebung_" + safeName(m.text).slice(0, 30) + ".pdf"), data: new Uint8Array(await (await buildFixPdf(r, p, m)).arrayBuffer()) });
-    for (const id of fixPhotoIds(r)) { const x = await DB.get("photos", id); if (x) files.push({ name: "Fotos/" + dir + "/" + r.date + "_Mangel_" + id + ".jpg", data: new Uint8Array(await x.blob.arrayBuffer()) }); }
-    let n = 0; for (const f of r.fotos || []) { const x = await DB.get("photos", f.id); if (x) files.push({ name: "Fotos/" + dir + "/" + r.date + "_" + pad2(++n) + "_" + f.id + ".jpg", data: new Uint8Array(await x.blob.arrayBuffer()) }); } }
-  files.push({ name: "Auswertung.xlsx", data: new Uint8Array(await makeXlsx(excelSheets()).arrayBuffer()) });
-  files.push({ name: "Sicherung/bautagebuch-daten.json", data: enc.encode(JSON.stringify(dataJson())) });
-  files.push({ name: "Lies-mich.txt", data: enc.encode("Bautagebuch-Sicherung vom " + fmtDT(new Date().toISOString()) + "\r\n\r\nBerichte/   Alle Berichte als PDF (und Mängelbehebungen als eigene PDF)\r\nFotos/      Alle Fotos\r\nAuswertung.xlsx   Übersicht, Personal, Messwerte, Mängel, Zählerstände (Excel)\r\nSicherung/  Daten zum Wiederherstellen in der Bautagebuch-App (Einstellungen, Sicherung einlesen). Bitte nicht ändern.\r\n") });
-  return zipStore(files);
+    files.push({ name: uniq("Berichte/" + dir + "/" + r.date + ".pdf"), data: await blobBytes(await buildReportPdf(r, p)) });
+    for (const m of maengelOf(r).filter(x => x.status === "erledigt" && x.fix)) files.push({ name: uniq("Mängelbehebungen/" + dir + "/" + (m.fix.date || r.date) + "_" + safeName(m.text).slice(0, 40) + ".pdf"), data: await blobBytes(await buildFixPdf(r, p, m)) });
+    for (const id of fixPhotoIds(r)) { const x = await DB.get("photos", id); if (x) files.push({ name: "Bilder/" + dir + "/" + r.date + "/Mangel_" + id + ".jpg", data: await blobBytes(x.blob) }); }
+    let n = 0; for (const f of r.fotos || []) { const x = await DB.get("photos", f.id); if (x) files.push({ name: "Bilder/" + dir + "/" + r.date + "/" + pad2(++n) + "_" + f.id + ".jpg", data: await blobBytes(x.blob) }); } }
+  files.push({ name: "Lies-mich.txt", data: enc.encode("Bautagebuch-Sicherung vom " + fmtDT(new Date().toISOString()) + "\r\n\r\nbautagebuch-daten.json   Daten zum Wiederherstellen in der Bautagebuch-App (Einstellungen, Sicherung einlesen). Bitte nicht ändern.\r\nAuswertung.xlsx   Übersicht, Personal, Messwerte, Mängel, Zählerstände (Excel)\r\nBerichte/   Alle Berichte als PDF, je Baustelle, nach Datum\r\nMängelbehebungen/   Behobene Mängel als PDF, je Baustelle, nach Datum\r\nBilder/   Alle Fotos, je Baustelle und Datum\r\n\r\nDiese ZIP-Datei ist mit AES-256 verschlüsselt. Öffnen mit 7-Zip, Keka, The Unarchiver oder WinRAR.\r\n") });
+  toast("Sicherung wird verschlüsselt …"); return await zipStore(files, password);
 }
-async function backupEncrypted() {
-  const a = await promptText("Passwort festlegen", "Passwort (mindestens 8 Zeichen)", { password: true, ok: "Weiter", hint: "Ohne dieses Passwort lässt sich die Sicherung nicht öffnen. Es kann nicht wiederhergestellt werden. Merke es dir gut." }); if (a == null) return;
-  if (a.length < 8) return toast("Das Passwort braucht mindestens 8 Zeichen");
+async function backupZip() { // einzige Sicherungsart: eine ZIP, mit Passwort (AES-256)
+  const a = await promptText("Passwort für die Sicherung", "Passwort (mindestens 10 Zeichen)", { password: true, ok: "Weiter", hint: "Ohne dieses Passwort lässt sich die Sicherung nicht öffnen und nicht wiederherstellen. Es kann nicht zurückgesetzt werden. Nimm am besten einen langen Satz." }); if (a == null) return;
+  if (a.length < 10) return toast("Das Passwort braucht mindestens 10 Zeichen");
   const b = await promptText("Passwort wiederholen", "Passwort", { password: true, ok: "Sichern" }); if (b == null) return; if (a !== b) return toast("Die beiden Passwörter sind verschieden");
-  try { const zip = await buildBackupZip(); toast("Sicherung wird verschlüsselt …"); const out = await encryptBytes(new Uint8Array(await zip.arrayBuffer()), a, "zip");
-    await saveFile("Bautagebuch-Sicherung-" + todayISO() + ".verschluesselt.json", new Blob([out], { type: "application/json" })); await backupDone(); } catch (e) { toast("Sicherung fehlgeschlagen: " + e.message); }
-}
-async function backupPlain() {
-  if (!(await ask("Ohne Passwort kann jeder, der die Datei bekommt, alle Berichte, Fotos und Unterschriften lesen. Trotzdem so sichern?", "Ohne Passwort sichern"))) return;
-  try { const zip = await buildBackupZip(); await saveFile("Bautagebuch-Sicherung-" + todayISO() + ".zip", zip); await backupDone(); } catch (e) { toast("Sicherung fehlgeschlagen: " + e.message); }
+  try { const zip = await buildBackupZip(a); await saveFile("Bautagebuch-Sicherung-" + todayISO() + ".zip", zip); await backupDone(); } catch (e) { console.error(e); toast("Sicherung fehlgeschlagen: " + e.message); }
 }
 async function importBackup(file) {
   try {
     const head = new Uint8Array(await file.slice(0, 2).arrayBuffer()); let o, photos = [], zipSrc = null;
-    if (head[0] === 0x50 && head[1] === 0x4b) zipSrc = file; // ZIP
+    let zpw = null;
+    if (head[0] === 0x50 && head[1] === 0x4b) { zipSrc = file; if (await zipIsEncrypted(file)) { zpw = await promptText("Sicherung entschlüsseln", "Passwort", { password: true, ok: "Öffnen" }); if (zpw == null) return; } } // ZIP
     else { const t = JSON.parse(await file.text()); if (t.enc && t.kind === "zip") { const pw = await promptText("Sicherung entschlüsseln", "Passwort", { password: true, ok: "Öffnen" }); if (pw == null) return; try { zipSrc = new Blob([await decryptBytes(t, pw)]); } catch (e) { return toast("Falsches Passwort oder beschädigte Datei"); } } }
     if (zipSrc) {
-      const z = await zipRead(zipSrc), j = z["Sicherung/bautagebuch-daten.json"]; if (!j) return toast("In dieser ZIP-Datei fehlen die Wiederherstellungsdaten");
-      o = JSON.parse(new TextDecoder().decode(j)); for (const [n, d] of Object.entries(z)) { const m = /^Fotos\/.*_(f[a-z0-9]+)\.jpg$/.exec(n); if (m) photos.push({ id: m[1], blob: new Blob([d], { type: "image/jpeg" }) }); }
+      let z; try { z = await zipRead(zipSrc, zpw); } catch (e) { return toast(e.message === "PASSWORD" ? "Falsches Passwort oder beschädigte Datei" : "Einlesen fehlgeschlagen: " + e.message); } const j = z["bautagebuch-daten.json"] || z["Sicherung/bautagebuch-daten.json"]; if (!j) return toast("In dieser ZIP-Datei fehlen die Wiederherstellungsdaten");
+      o = JSON.parse(new TextDecoder().decode(j)); for (const [n, d] of Object.entries(z)) { const m = /^(?:Fotos|Bilder)\/.*_(f[a-z0-9]+)\.jpg$/.exec(n); if (m) photos.push({ id: m[1], blob: new Blob([d], { type: "image/jpeg" }) }); }
     } else {
       o = JSON.parse(await file.text());
       if (o.enc) { const pw = await promptText("Sicherung entschlüsseln", "Passwort", { password: true, ok: "Öffnen" }); if (pw == null) return; try { o = JSON.parse(await decryptText(o, pw)); } catch (e) { return toast("Falsches Passwort oder beschädigte Datei"); } }
@@ -1119,7 +1147,7 @@ function viewPrivacy() {
     li("Was verlässt das Gerät?", h("p", {}, "Ohne deine Zustimmung nichts. Die App lädt keine Schriften, Skripte oder Bilder von fremden Servern und enthält keine Statistik und kein Tracking. Das erzwingt eine Sicherheitsregel im Code. Nur wenn du „Wetter online abrufen“ einschaltest und bestätigst, geht ein gerundeter Standort an api.brightsky.dev (DWD-Daten). Wenn du „Diktieren“ einschaltest, verarbeitet dein Browser die Sprache, eventuell über Server des Herstellers. Beim Teilen und Sichern entscheidest du selbst, wohin die Datei geht.")),
     li("Personenbezogene Daten anderer", h("p", {}, "Namen von Kollegen, Kunden und Unterschriften sind personenbezogene Daten. Für dich privat oder im Betrieb gilt: Nur das Nötige eintragen, Sicherungen verschlüsseln und sicher ablegen, nicht mehr benötigte Berichte löschen, Fotos möglichst ohne erkennbare Personen machen. Klär den Einsatz im Betrieb mit deinem Chef, bevor du Firmendaten einträgst.")),
     li("Fotos", h("p", {}, "Fotos werden beim Speichern neu berechnet und verkleinert. Dabei fallen Standort und andere Kamera-Metadaten weg.")),
-    li("Schutz auf dem Gerät", h("p", {}, "Die Daten sind nicht extra verschlüsselt. Es schützen der Gerätecode deines Handys und, falls du sie einschaltest, die App-Sperre. Sicherungsdateien kannst du mit Passwort verschlüsseln (AES-256).")),
+    li("Schutz auf dem Gerät", h("p", {}, "Die Daten sind nicht extra verschlüsselt. Es schützen der Gerätecode deines Handys und, falls du sie einschaltest, die App-Sperre. Sicherungen sind immer mit Passwort verschlüsselt (ZIP mit AES-256).")),
     li("Löschen", h("p", {}, "In den Einstellungen kannst du jederzeit einzelne Berichte, Baustellen oder alle Daten löschen. Deinstallierst du die App oder löschst die Browserdaten, sind die Daten ebenfalls weg.")));
   return root;
 }
