@@ -1,6 +1,6 @@
 /* Service Worker: legt die App-Dateien im Handy ab, damit sie ohne Netz startet.
    Bei einer neuen App-Version die Zahl bei CACHE erhöhen. */
-const CACHE = "bautagebuch-v5";
+const CACHE = "bautagebuch-v6";
 const FILES = ["./", "./index.html", "./app.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 
 self.addEventListener("install", e => {

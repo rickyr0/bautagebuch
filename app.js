@@ -7,7 +7,7 @@
    5. Ansichten (Start, Baustelle, Bericht, Einstellungen)   6. Fotos, Unterschrift
    7. Wetter, Diktat   8. Export, Druck, Sicherung   9. Start
    ============================================================================ */
-const VERSION = "1.4.0";
+const VERSION = "1.5.0";
 const $app = document.getElementById("app");
 
 /* ---------- 1. Hilfsfunktionen ---------- */
@@ -171,6 +171,7 @@ async function render(keepScroll = true) {
   if (t !== renderToken) return;
   $app.replaceChildren(el); if (keepScroll) window.scrollTo(0, y);
 }
+function gearBtn() { const b = h("button", { class: "back", "aria-label": "Einstellungen", onclick: () => go("settings") }); b.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'; return b; }
 function backBtn(fn) { const b = h("button", { class: "back", "aria-label": "Zurück", onclick: fn }); b.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>'; return b; }
 function topbar(title, back, ...extra) {
   return h("header", { class: "top" }, back ? backBtn(back) : null, h("h1", {}, title),
@@ -180,7 +181,7 @@ function topbar(title, back, ...extra) {
 /* ---------- 5a. Startseite ---------- */
 function viewHome() {
   const root = h("div");
-  root.append(topbar("Bautagebuch", null, S.settings.pin ? h("button", { class: "small", onclick: () => { S.locked = true; render(); } }, "Sperren") : null, h("button", { class: "small", onclick: () => go("settings") }, "Einstellungen")));
+  root.append(topbar("Bautagebuch", null, S.settings.pin ? h("button", { class: "small", onclick: () => { S.locked = true; render(); } }, "Sperren") : null, gearBtn()));
   const all = openDefects();
   root.append(h("div", { class: "stats" }, h("div", { class: "stat" }, h("b", {}, String(S.projects.length)), "Baustellen"), h("div", { class: "stat" }, h("b", {}, String(S.reports.length)), "Berichte"),
     h("div", { class: "stat" }, h("b", { style: all.length ? "color:var(--warn)" : "" }, String(all.length)), "offene Mängel")));
@@ -485,16 +486,23 @@ async function annotate(f, r) {
 }
 /* ---------- 7. Wetter (freiwillig) und Diktat (freiwillig) ---------- */
 function wmo(c) { if (c === 0) return "Sonnig"; if (c <= 2) return "Heiter"; if (c === 3) return "Bewölkt"; if (c === 45 || c === 48) return "Nebel"; if (c >= 95) return "Gewitter"; if (c >= 80 && c <= 82) return "Schauer"; if ((c >= 71 && c <= 77) || c === 85 || c === 86) return "Schnee"; return "Regen"; }
-async function fetchWeather(r) {
+async function fetchWeather(r) { // Daten des Deutschen Wetterdienstes (DWD), geliefert über die freie Schnittstelle api.brightsky.dev. Nur für Orte in Deutschland.
   if (!navigator.onLine) return toast("Kein Netz. Wetter bitte von Hand eintragen.");
-  if (!(await ask("Dein ungefährer Standort (auf etwa 1 km gerundet) wird jetzt an open-meteo.com geschickt, um das Wetter zu holen. Fortfahren?", "Abrufen", false))) return;
+  if (!(await ask("Dein ungefährer Standort (auf etwa 1 km gerundet) und das Datum werden jetzt an api.brightsky.dev geschickt, um DWD-Wetterdaten zu holen. Das funktioniert nur in Deutschland. Fortfahren?", "Abrufen", false))) return;
   toast("Standort wird bestimmt …");
   navigator.geolocation.getCurrentPosition(async pos => {
-    try { const lat = pos.coords.latitude.toFixed(2), lon = pos.coords.longitude.toFixed(2);
-      const res = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon + "&daily=weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max&timezone=auto&start_date=" + r.date + "&end_date=" + r.date, { referrerPolicy: "no-referrer", credentials: "omit" });
-      if (!res.ok) throw new Error("Server meldet " + res.status); const d = (await res.json()).daily;
-      r.weather.cond = wmo(d.weather_code[0]); r.weather.tmin = String(Math.round(d.temperature_2m_min[0])); r.weather.tmax = String(Math.round(d.temperature_2m_max[0]));
-      const w = d.wind_speed_10m_max[0]; r.weather.wind = (w < 20 ? "schwach" : w < 40 ? "mäßig" : w < 60 ? "stark" : "Sturm") + " (" + Math.round(w) + " km/h)"; saveR(r); render(); toast("Wetter eingetragen");
+    try { const lat = pos.coords.latitude.toFixed(2), lon = pos.coords.longitude.toFixed(2), d2 = new Date(r.date + "T12:00:00"); d2.setDate(d2.getDate() + 1); const next = d2.getFullYear() + "-" + pad2(d2.getMonth() + 1) + "-" + pad2(d2.getDate());
+      const res = await fetch("https://api.brightsky.dev/weather?lat=" + lat + "&lon=" + lon + "&date=" + r.date + "&last_date=" + next + "&tz=Europe/Berlin", { referrerPolicy: "no-referrer", credentials: "omit" });
+      if (!res.ok) throw new Error("Server meldet " + res.status);
+      const rows = ((await res.json()).weather || []).filter(x => x.timestamp && x.timestamp.slice(0, 10) === r.date); if (!rows.length) throw new Error("Keine DWD-Daten für diesen Tag und Ort");
+      const tv = rows.map(x => x.temperature).filter(v => v != null), wv = rows.map(x => x.wind_gust_speed != null ? x.wind_gust_speed : x.wind_speed).filter(v => v != null);
+      const day = rows.filter(x => { const hr = +x.timestamp.slice(11, 13); return hr >= 6 && hr <= 18; }), use = day.length ? day : rows, cnt = k => use.filter(x => x.condition === k).length;
+      const cl = use.map(x => x.cloud_cover).filter(v => v != null), cloud = cl.length ? cl.reduce((a, b) => a + b, 0) / cl.length : null, tmax = tv.length ? Math.max(...tv) : null;
+      let cond = ""; if (cnt("thunderstorm") || cnt("hail")) cond = "Gewitter"; else if (cnt("snow") || cnt("sleet")) cond = "Schnee"; else if (cnt("rain")) cond = cnt("rain") >= 4 ? "Regen" : "Schauer"; else if (cnt("fog") >= 3) cond = "Nebel";
+      else if (tmax != null && tmax < 0) cond = "Frost"; else if (cloud != null) cond = cloud < 30 ? "Sonnig" : cloud < 60 ? "Heiter" : "Bewölkt";
+      if (cond) r.weather.cond = cond; if (tv.length) { r.weather.tmin = String(Math.round(Math.min(...tv))); r.weather.tmax = String(Math.round(Math.max(...tv))); }
+      if (wv.length) { const w = Math.max(...wv); r.weather.wind = (w < 20 ? "schwach" : w < 40 ? "mäßig" : w < 60 ? "stark" : "Sturm") + " (" + Math.round(w) + " km/h)"; }
+      saveR(r); render(); toast("Wetter eingetragen (Quelle: DWD)");
     } catch (e) { toast("Wetter-Abruf fehlgeschlagen: " + e.message); }
   }, err => toast("Standort nicht verfügbar: " + err.message), { timeout: 12000, maximumAge: 600000 });
 }
@@ -768,7 +776,7 @@ function micAdd(r) { // Diktat: jeder erkannte Satz wird eine neue Tätigkeit. E
 /* ---------- Diktat für den ganzen Bericht: komplett offline, einfache Regeln, du prüfst das Ergebnis vor dem Übernehmen ---------- */
 const NUMW = { null: 0, eins: 1, eine: 1, ein: 1, zwei: 2, drei: 3, vier: 4, "fünf": 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, elf: 11, "zwölf": 12 };
 const numWords = t => t.replace(/\b(null|eins|eine|ein|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf)(einhalb)?(?=\s+(?:stunden?|std\.?|uhr|grad|meter|stück|stk\.?|rollen?|mal)(?![a-zäöüß]))/gi, (m, w, hb) => String(NUMW[w.toLowerCase()] + (hb ? 0.5 : 0)));
-const wordsOf = t => t.toLowerCase().replace(/[^a-zäöüß0-9 ]/g, " ").split(/\s+/).filter(w => w.length >= 3);
+const wordsOf = t => t.toLowerCase().replace(/c/g, "k").replace(/[^a-zäöüß0-9 ]/g, " ").split(/\s+/).filter(w => w.length >= 3 || /\d/.test(w)); // c wird wie k behandelt (Combi/Kombi)
 const wmatch = (a, b) => a.includes(b.slice(0, 5)) || b.includes(a.slice(0, 5));
 function bestMatch(text, list) { // nur ersetzen, wenn es genau einen klaren Treffer gibt
   const a = wordsOf(text); if (!a.length) return null; let best = 0, hit = [];
@@ -776,31 +784,52 @@ function bestMatch(text, list) { // nur ersetzen, wenn es genau einen klaren Tre
   return best >= 0.8 && hit.length === 1 ? hit[0] : null;
 }
 const cap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+const CATS = { personal: "Personal", taet: "Tätigkeit", geraet: "Gerät", messgeraet: "Messgerät", material: "Material", anmerkung: "Anmerkung", anordnung: "Anordnung", mangel: "Mangel" };
+const splitNames = t => t.split(/\s*(?:,|\bund\b|\/|&)\s*/i).map(x => x.trim()).filter(Boolean);
 function parseDiktat(raw, r, p) {
-  const out = [], names = projNames(p.id).list, geraete = projGeraete(p.id), hh = (a, b) => pad2(+a) + ":" + (b || "00");
-  let t = numWords(String(raw).replace(/\s+/g, " ").trim());
+  const out = [], names = projNames(p.id).list, geraete = projGeraete(p.id), hh = (a, b) => pad2(+a) + ":" + (b || "00"), tw = taetigkeiten().flatMap(wordsOf), push = e => out.push({ on: true, ...e });
+  let t = numWords(String(raw).replace(/[ \t]+/g, " ").trim());
   let m = /von\s+(\d{1,2})(?:[:.](\d{2}))?\s*(?:uhr)?\s+bis\s+(\d{1,2})(?:[:.](\d{2}))?\s*(?:uhr)?/i.exec(t);
-  if (m) { out.push({ cat: "zeit", von: hh(m[1], m[2]), bis: hh(m[3], m[4]), text: hh(m[1], m[2]) + " bis " + hh(m[3], m[4]) + " Uhr", on: true }); t = t.replace(m[0], " "); }
+  if (m) { push({ cat: "zeit", von: hh(m[1], m[2]), bis: hh(m[3], m[4]), text: hh(m[1], m[2]) + " bis " + hh(m[3], m[4]) + " Uhr" }); t = t.replace(m[0], " "); }
   const STOP = /^(heute|hat|haben|je|jeweils|waren|und|personal|mitarbeiter|monteur|monteure|wir|ich|insgesamt|stunden|std|dann|auch|noch|der|die|das|mit|von|bis|uhr|wetter)$/i;
-  const segs = t.split(/[.!?;\n]+|\s+(?:und dann|und danach|danach|außerdem|dann)\s+/i).map(x => x.trim()).filter(Boolean);
+  const segs = t.split(/[.!?;\n]+|\s+(?:und dann|und danach|danach|außerdem|dann)\s+/i).map(x => x.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const hoursOf = sg => [...sg.matchAll(/(\d+(?:[,.]\d+)?)\s*(?:std\b\.?|stunden)/gi)].map(x => x[1].replace(",", "."));
+  const addPersons = (list, hrs) => { list.forEach((n, i) => push({ cat: "personal", text: n, std: hrs[hrs.length === list.length ? i : 0] || "8" })); };
+  const addTaet = sg => { let c = sg.replace(/^(?:heute\s+)?(?:haben wir|wir haben|ich habe|habe ich|haben)\s+/i, "").replace(/\bheute\b/gi, "").replace(/\s+/g, " ").trim(); if (c.length < 3) return;
+    let parts = c.split(/\s*(?:,|\bund\b)\s*/).filter(Boolean); if (parts.length < 2 || !parts.every(x => x.split(" ").length >= 2)) parts = [c]; parts.forEach(x => push({ cat: "taet", text: bestMatch(x, taetigkeiten()) || cap(x) })); };
+  const addMaterial = sg => { const EH = { meter: "m", m: "m", "stück": "Stk.", stk: "Stk.", rolle: "Rolle", rollen: "Rolle", packung: "Pack", pack: "Pack", set: "Set", paar: "Paar", karton: "Karton", kg: "kg", liter: "l", l: "l" };
+    const c = /(\d+(?:[,.]\d+)?)\s*(meter|m|stück|stk|rollen|rolle|packung|pack|set|paar|karton|kg|liter|l)\b\.?\s+(.+)/i.exec(sg), clean = x => cap(x.replace(/^(?:heute\s+)?(?:wurde[n]?\s+)?(?:material[:,]?\s*)/i, "").replace(/\b(?:wurde[n]?\s+)?geliefert\b/gi, "").replace(/\s+/g, " ").trim());
+    push(c ? { cat: "material", text: clean(c[3]), menge: c[1].replace(",", "."), einheit: EH[c[2].toLowerCase()] || "Stk." } : { cat: "material", text: clean(sg), menge: "", einheit: "Stk." }); };
+  const findDev = (sg, list) => list.filter(o => { const b = wordsOf(o), a = wordsOf(sg); return b.length && b.every(v => a.some(w => wmatch(w, v))); });
   segs.forEach(sg => { const sl = sg.toLowerCase(); let q;
+    // 1) Ausdrücklich genannte Kategorie am Satzanfang, z. B. „Tätigkeit: Messen und prüfen“
+    if ((q = /^(tätigkeit(?:en)?|leistung(?:en)?|personal|mitarbeiter|monteure?|messgeräte?|messgerät|geräte?|material|anmerkung(?:en)?|bemerkung(?:en)?|anordnung(?:en)?|absprache(?:n)?|mängel|mangel)\s*[:,]?\s+(.+)$/i.exec(sg))) {
+      const k = q[1].toLowerCase(), rest = q[2].trim();
+      if (/^(tätigkeit|leistung)/.test(k)) return addTaet(rest);
+      if (/^(personal|mitarbeiter|monteur)/.test(k)) return addPersons(splitNames(rest.replace(/\d+(?:[,.]\d+)?\s*(?:std\b\.?|stunden)/gi, "").replace(/\b(?:je|jeweils|hat|haben)\b/gi, "")), hoursOf(rest));
+      if (/^messger/.test(k)) { const f = findDev(rest, S.settings.messgeraete); return push({ cat: "messgeraet", text: f[0] || cap(rest) }); }
+      if (/^gerät/.test(k)) { const f = findDev(rest, geraete); return f.length ? f.forEach(o => push({ cat: "geraet", text: o })) : push({ cat: "geraet", text: cap(rest) }); }
+      if (/^material/.test(k)) return addMaterial(rest);
+      if (/^(anmerk|bemerk)/.test(k)) return push({ cat: "anmerkung", text: cap(rest) });
+      if (/^(anordn|absprach)/.test(k)) return push({ cat: "anordnung", text: cap(rest) });
+      return push({ cat: "mangel", text: cap(rest) }); }
+    // 2) Wetter
     if (/wetter/.test(sl)) { const wl = { sonnig: "Sonnig", heiter: "Heiter", "bewölkt": "Bewölkt", regen: "Regen", schauer: "Schauer", gewitter: "Gewitter", schnee: "Schnee", frost: "Frost", nebel: "Nebel", sturm: "Sturm" }, k = Object.keys(wl).find(w => sl.includes(w)), g = /(-?\d+(?:[,.]\d+)?)\s*grad/.exec(sl);
-      if (k || g) { out.push({ cat: "wetter", cond: k ? wl[k] : "", tmax: g ? g[1].replace(",", ".") : "", text: [k && wl[k], g && g[1] + " °C"].filter(Boolean).join(", "), on: true }); return; } }
-    const hrs = [...sg.matchAll(/(\d+(?:[,.]\d+)?)\s*(?:std\b\.?|stunden)/gi)].map(x => x[1].replace(",", ".")), known = names.filter(n => sl.includes(n.toLowerCase()));
+      if (k || g) return push({ cat: "wetter", cond: k ? wl[k] : "", tmax: g ? g[1].replace(",", ".") : "", text: [k && wl[k], g && g[1] + " °C"].filter(Boolean).join(", ") }); }
+    // 3) Personal: Stunden im Satz, bekannte Namen oder nur Namen
+    const hrs = hoursOf(sg), known = names.filter(n => sl.includes(n.toLowerCase()));
     if (hrs.length || (/personal|mitarbeiter|monteur|kollege|waren da|vor ort/.test(sl) && known.length)) {
-      const cut0 = hrs.length ? sg.search(/\d+(?:[,.]\d+)?\s*(?:std\b|stunden)/i) : sg.length, pre = sg.slice(0, cut0), caps = (pre.match(/[A-ZÄÖÜ][\wäöüß-]+/g) || []).filter(w => !STOP.test(w)), nm = [...new Set([...known, ...caps])];
-      if (nm.length) { nm.forEach((n, i) => out.push({ cat: "personal", text: n, std: hrs[hrs.length === nm.length ? i : 0] || "8", on: true })); return; } }
-    if ((q = /^(?:anmerkung|bemerkung|besonderheit|notiz)[:,]?\s*(.*)/i.exec(sg))) { out.push({ cat: "anmerkung", text: cap(q[1]), on: true }); return; }
-    if (/anordnung|angeordnet|absprache|vereinbart|abgesprochen|änderungswunsch/.test(sl)) { out.push({ cat: "anordnung", text: cap(sg), on: true }); return; }
-    if (/mangel|mängel|defekt|beschädigt|nachbessern|nachbesserung/.test(sl)) { out.push({ cat: "mangel", text: cap(sg), on: true }); return; }
-    if (/stromausfall|wasserschaden|verzug|unfall|behinderung|verzögerung|verspätet|nicht zugänglich|gesperrt/.test(sl)) { out.push({ cat: "anmerkung", text: cap(sg), on: true }); return; }
-    if (/geliefert|lieferung|lieferschein|^material/.test(sl)) { const EH = { meter: "m", m: "m", "stück": "Stk.", stk: "Stk.", rolle: "Rolle", rollen: "Rolle", packung: "Pack", pack: "Pack", set: "Set", paar: "Paar", karton: "Karton", kg: "kg", liter: "l", l: "l" };
-      const c = /(\d+(?:[,.]\d+)?)\s*(meter|m|stück|stk|rollen|rolle|packung|pack|set|paar|karton|kg|liter|l)\b\.?\s+(.+)/i.exec(sg), clean = x => cap(x.replace(/^(?:heute\s+)?(?:wurde[n]?\s+)?(?:material[:,]?\s*)/i, "").replace(/\b(?:wurde[n]?\s+)?geliefert\b/gi, "").replace(/\s+/g, " ").trim());
-      out.push(c ? { cat: "material", text: clean(c[3]), menge: c[1].replace(",", "."), einheit: EH[c[2].toLowerCase()] || "Stk.", on: true } : { cat: "material", text: clean(sg), menge: "", einheit: "Stk.", on: true }); return; }
-    if (/verwendet|eingesetzt|benutzt|genutzt|gebraucht|gerät|maschine/.test(sl)) { const gf = geraete.filter(o => { const b = wordsOf(o); return b.length && b.every(v => wordsOf(sg).some(w => wmatch(w, v))); }); if (gf.length) { gf.forEach(o => out.push({ cat: "geraet", text: o, on: true })); return; } }
-    let c = sg.replace(/^(?:heute\s+)?(?:haben wir|wir haben|ich habe|habe ich|haben)\s+/i, "").replace(/\bheute\b/gi, "").replace(/\s+/g, " ").trim(); if (c.length < 3) return;
-    let parts = c.split(/\s*(?:,|\bund\b)\s*/).filter(Boolean); if (parts.length < 2 || !parts.every(x => x.split(" ").length >= 2)) parts = [c];
-    parts.forEach(x => out.push({ cat: "taet", text: bestMatch(x, taetigkeiten()) || cap(x), on: true })); });
+      const c0 = hrs.length ? sg.search(/\d+(?:[,.]\d+)?\s*(?:std\b|stunden)/i) : sg.length, caps = (sg.slice(0, c0).match(/[A-ZÄÖÜ][\wäöüß-]+/g) || []).filter(w => !STOP.test(w)), nm = [...new Set([...known, ...caps])];
+      if (nm.length) return addPersons(nm, hrs); }
+    const nl = splitNames(sg); if (nl.length >= 1 && nl.every(n => /^[A-ZÄÖÜ][a-zäöüß-]+$/.test(n)) && (nl.length >= 2 || known.length) && !nl.some(n => tw.some(w => wmatch(wordsOf(n)[0] || "", w)))) return addPersons(nl, []);
+    // 4) Übrige Stichwörter
+    if (/anordnung|angeordnet|absprache|vereinbart|abgesprochen|änderungswunsch/.test(sl)) return push({ cat: "anordnung", text: cap(sg) });
+    if (/mangel|mängel|defekt|beschädigt|nachbessern|nachbesserung/.test(sl)) return push({ cat: "mangel", text: cap(sg) });
+    if (/stromausfall|wasserschaden|verzug|unfall|behinderung|verzögerung|verspätet|nicht zugänglich|gesperrt/.test(sl)) return push({ cat: "anmerkung", text: cap(sg) });
+    if (/geliefert|lieferung|lieferschein|^material/.test(sl)) return addMaterial(sg);
+    const md = findDev(sg, S.settings.messgeraete); if (md.length) return push({ cat: "messgeraet", text: md[0] });
+    if (/verwendet|eingesetzt|benutzt|genutzt|gebraucht|gerät|maschine/.test(sl)) { const gf = findDev(sg, geraete); if (gf.length) return gf.forEach(o => push({ cat: "geraet", text: o })); }
+    addTaet(sg); });
   return out;
 }
 function applyDiktat(r, p, list) {
@@ -813,22 +842,26 @@ function applyDiktat(r, p, list) {
     else if (e.cat === "anmerkung") { r.besonderes = (r.besonderes ? r.besonderes + "\n" : "") + e.text; S.open.besonderes = true; }
     else if (e.cat === "anordnung") { r.anordnungen = (r.anordnungen ? r.anordnungen + "\n" : "") + e.text; S.open.anordnungen = true; }
     else if (e.cat === "mangel") { r.maengel.push({ id: uid(), text: e.text, verantw: "", frist: "", status: "offen" }); S.open.maengel = true; }
+    else if (e.cat === "messgeraet") { if (e.text.trim()) { r.pruef.geraet = e.text.trim(); if (!S.settings.messgeraete.includes(r.pruef.geraet)) { S.settings.messgeraete.push(r.pruef.geraet); saveSettings(); } S.open.pruef = true; } }
     else if (e.cat === "wetter") { if (e.cond) r.weather.cond = e.cond; if (e.tmax) r.weather.tmax = e.tmax; }
     else if (e.cat === "zeit") { r.von = e.von; r.bis = e.bis; } });
   saveR(r); return n;
 }
 function diktatReview(r, p, raw) {
-  const LAB = { personal: "Personal", taet: "Tätigkeit", geraet: "Gerät", material: "Material", anmerkung: "Anmerkung", anordnung: "Anordnung", mangel: "Mangel", wetter: "Wetter", zeit: "Arbeitszeit" };
-  const ta = h("textarea", { rows: 4, "aria-label": "Erkannter Text" }), box = h("div"); ta.value = raw; let list = [], m;
+  const ta = h("textarea", { rows: 5, "aria-label": "Erkannter Text" }), box = h("div"); ta.value = raw; let list = [], m;
+  const setCat = (e, cat) => { const i = list.indexOf(e); e.cat = cat; if (cat === "personal") { const nm = splitNames(e.text); if (nm.length) { e.text = nm[0]; e.std = e.std || "8"; list.splice(i + 1, 0, ...nm.slice(1).map(n => ({ on: e.on, cat: "personal", text: n, std: "8" }))); } } draw(); };
   const draw = () => { box.replaceChildren(); if (!list.length) box.append(h("div", { class: "empty" }, "Nichts erkannt. Du kannst den Text oben ändern und neu auswerten."));
     list.forEach(e => { const cb = h("input", { type: "checkbox", checked: e.on ? true : null, "aria-label": "Übernehmen" }); cb.addEventListener("change", () => { e.on = cb.checked; });
-      const inp = (e.cat === "wetter" || e.cat === "zeit") ? h("div", { style: "flex:1" }, e.text) : h("input", { value: e.text, "aria-label": LAB[e.cat], style: "flex:1" }); if (inp.tagName === "INPUT") inp.addEventListener("input", () => { e.text = inp.value; });
-      const std = e.cat === "personal" ? h("input", { value: e.std, inputmode: "decimal", "aria-label": "Stunden", style: "width:64px" }) : null; if (std) std.addEventListener("input", () => { e.std = std.value; });
+      const fixed = e.cat === "wetter" || e.cat === "zeit";
+      const sel = fixed ? h("span", { class: "pill", style: "min-width:92px;text-align:center" }, e.cat === "wetter" ? "Wetter" : "Arbeitszeit") : h("select", { "aria-label": "Zuordnen zu", style: "width:128px;flex:0 0 128px;padding:6px" }, ...Object.entries(CATS).map(([k, v]) => h("option", { value: k }, v)));
+      if (!fixed) { sel.value = e.cat; sel.addEventListener("change", () => setCat(e, sel.value)); }
+      const inp = fixed ? h("div", { style: "flex:1" }, e.text) : h("input", { value: e.text, "aria-label": CATS[e.cat], style: "flex:1;min-width:0" }); if (!fixed) inp.addEventListener("input", () => { e.text = inp.value; });
+      const std = e.cat === "personal" ? h("input", { value: e.std || "8", inputmode: "decimal", "aria-label": "Stunden", style: "width:56px;flex:0 0 56px" }) : null; if (std) std.addEventListener("input", () => { e.std = std.value; });
       const mg = e.cat === "material" && e.menge ? h("span", { class: "muted", style: "font-size:13px;white-space:nowrap" }, e.menge + " " + e.einheit) : null;
-      box.append(h("div", { style: "display:flex;gap:8px;align-items:center;margin:8px 0" }, cb, h("span", { class: "pill", style: "min-width:84px;text-align:center" }, LAB[e.cat]), inp, std, mg)); }); };
+      box.append(h("div", { style: "display:flex;gap:6px;align-items:center;margin:8px 0;flex-wrap:wrap" }, h("div", { style: "display:flex;gap:8px;align-items:center" }, cb, sel), h("div", { style: "display:flex;gap:6px;align-items:center;flex:1 1 180px;min-width:0" }, inp, std, mg))); }); };
   const run = () => { list = parseDiktat(ta.value, r, p); draw(); }; run();
-  m = modal([h("h2", { style: "margin-bottom:6px" }, "Das habe ich verstanden"), h("p", { class: "muted", style: "font-size:13px" }, "Prüfe die Einträge und ändere sie bei Bedarf. Erst „Übernehmen“ schreibt sie in den Bericht."), h("label", {}, "Erkannter Text"), ta,
-    h("button", { class: "small", style: "margin:8px 0", onclick: run }, "Neu auswerten"), box,
+  m = modal([h("h2", { style: "margin-bottom:6px" }, "Das habe ich verstanden"), h("p", { class: "muted", style: "font-size:13px" }, "Wähle bei jedem Eintrag, wohin er gehört. Erst „Übernehmen“ schreibt ihn in den Bericht. Tipp: Beginne einen Satz mit „Personal“, „Tätigkeit“, „Material“ oder „Anmerkung“, dann ordnet die App ihn sicher zu."), h("label", {}, "Erkannter Text (ein Satz pro Zeile möglich)"), ta,
+    h("button", { class: "small", style: "margin:8px 0", onclick: run }, "Text neu auswerten (setzt die Zuordnung zurück)"), box,
     h("div", { class: "acts" }, h("button", { onclick: () => m.remove() }, "Abbrechen"), h("button", { class: "primary", onclick: () => { const n = applyDiktat(r, p, list); m.remove(); render(); toast(n + " Einträge übernommen"); } }, "Übernehmen"))], true);
 }
 /* ---------- 8b. Dokument-Ansicht und PDF ---------- */
@@ -887,7 +920,7 @@ function viewSettings() {
   const opt = (key, label, info, why) => { const cb = h("input", { type: "checkbox", id: "o-" + key, checked: s[key] ? true : null }); cb.addEventListener("change", async () => { if (cb.checked) { await inform(label, why); } s[key] = cb.checked; saveSettings(); await flush(); });
     return h("div", { style: "margin:10px 0" }, h("label", { for: "o-" + key, style: "display:flex;gap:10px;align-items:flex-start;text-transform:none;font-size:15px;color:var(--ink);letter-spacing:0" }, cb, h("span", {}, h("b", {}, label), h("br"), h("span", { class: "muted", style: "font-weight:400" }, info)))); };
   root.append(card("Freiwillige Online-Funktionen", h("p", { class: "muted" }, "Standardmäßig aus. Ohne diese Haken verlässt nichts dein Gerät."),
-    opt("wetter", "Wetter online abrufen", "Schickt bei jedem Abruf deinen auf etwa 1 km gerundeten Standort an open-meteo.com.", ["Beim Abruf werden gerundete Koordinaten und das Datum an open-meteo.com gesendet. Der Dienst sieht dabei technisch auch deine IP-Adresse. Es gibt kein Konto und keinen Schlüssel. Du wirst vor jedem Abruf noch einmal gefragt."]),
+    opt("wetter", "Wetter online abrufen", "Schickt bei jedem Abruf deinen auf etwa 1 km gerundeten Standort an api.brightsky.dev (DWD-Daten).", ["Beim Abruf werden gerundete Koordinaten und das Datum an api.brightsky.dev (DWD-Daten) gesendet. Der Dienst sieht dabei technisch auch deine IP-Adresse. Es gibt kein Konto und keinen Schlüssel. Du wirst vor jedem Abruf noch einmal gefragt."]),
     opt("diktat", "Diktieren", SR ? "Sprache wird zu Text. Das macht dein Browser, nicht diese App." : "Dein Browser unterstützt das Diktieren nicht.", ["Das Diktieren übernimmt dein Browser oder Betriebssystem. Je nach Hersteller wird die Aufnahme dafür an dessen Server geschickt (zum Beispiel Apple oder Google). Diese App selbst speichert oder sendet keine Sprache. Diktiere keine Namen oder sensiblen Angaben, wenn du das nicht möchtest."])));
   root.append(card("App-Sperre", h("p", { class: "muted" }, "Fragt beim Öffnen und nach einer Minute im Hintergrund nach einer PIN. Das schützt vor neugierigen Blicken. Die Daten werden dadurch nicht verschlüsselt. Dafür sorgt die Sperre deines Handys (Code, Face ID, Fingerabdruck)."),
     s.pin ? h("button", { onclick: removePin }, "App-Sperre ausschalten") : h("button", { class: "primary", onclick: setPin }, "App-Sperre einrichten")));
@@ -907,7 +940,7 @@ function viewPrivacy() {
   const root = h("div"), li = (t, ...c) => h("section", { class: "card" }, h("h2", { style: "margin-bottom:8px" }, t), ...c);
   root.append(topbar("Datenschutz", () => go("settings")),
     li("Wo liegen meine Daten?", h("p", {}, "Nur auf diesem Gerät, im Speicher deines Browsers (IndexedDB). Es gibt keinen Server, kein Konto und keine Cloud. Der Entwickler und GitHub sehen deine Berichte nicht.")),
-    li("Was verlässt das Gerät?", h("p", {}, "Ohne deine Zustimmung nichts. Die App lädt keine Schriften, Skripte oder Bilder von fremden Servern und enthält keine Statistik und kein Tracking. Das erzwingt eine Sicherheitsregel im Code. Nur wenn du „Wetter online abrufen“ einschaltest und bestätigst, geht ein gerundeter Standort an open-meteo.com. Wenn du „Diktieren“ einschaltest, verarbeitet dein Browser die Sprache, eventuell über Server des Herstellers. Beim Teilen und Sichern entscheidest du selbst, wohin die Datei geht.")),
+    li("Was verlässt das Gerät?", h("p", {}, "Ohne deine Zustimmung nichts. Die App lädt keine Schriften, Skripte oder Bilder von fremden Servern und enthält keine Statistik und kein Tracking. Das erzwingt eine Sicherheitsregel im Code. Nur wenn du „Wetter online abrufen“ einschaltest und bestätigst, geht ein gerundeter Standort an api.brightsky.dev (DWD-Daten). Wenn du „Diktieren“ einschaltest, verarbeitet dein Browser die Sprache, eventuell über Server des Herstellers. Beim Teilen und Sichern entscheidest du selbst, wohin die Datei geht.")),
     li("Personenbezogene Daten anderer", h("p", {}, "Namen von Kollegen, Kunden und Unterschriften sind personenbezogene Daten. Für dich privat oder im Betrieb gilt: Nur das Nötige eintragen, Sicherungen verschlüsseln und sicher ablegen, nicht mehr benötigte Berichte löschen, Fotos möglichst ohne erkennbare Personen machen. Klär den Einsatz im Betrieb mit deinem Chef, bevor du Firmendaten einträgst.")),
     li("Fotos", h("p", {}, "Fotos werden beim Speichern neu berechnet und verkleinert. Dabei fallen Standort und andere Kamera-Metadaten weg.")),
     li("Schutz auf dem Gerät", h("p", {}, "Die Daten sind nicht extra verschlüsselt. Es schützen der Gerätecode deines Handys und, falls du sie einschaltest, die App-Sperre. Sicherungsdateien kannst du mit Passwort verschlüsseln (AES-256).")),
