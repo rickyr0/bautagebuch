@@ -15,7 +15,7 @@
 const DEV = false;
 const CFG = DEV
   ? { name: "Bautagebuch DEV", db: "bautagebuch-dev", version: "0.16.2", basis: "1.9.1", filePrefix: "Bautagebuch-DEV", theme: "#1f6fd0", cachePrefix: "bautagebuch-dev-" }
-  : { name: "Bautagebuch", db: "bautagebuch", version: "1.10.1", basis: "", filePrefix: "Bautagebuch", theme: "#922113", cachePrefix: "bautagebuch-v" };
+  : { name: "Bautagebuch", db: "bautagebuch", version: "1.10.2", basis: "", filePrefix: "Bautagebuch", theme: "#922113", cachePrefix: "bautagebuch-v" };
 const VERSION = CFG.version;
 const $app = document.getElementById("app");
 
@@ -1525,6 +1525,7 @@ async function applyUpdate(version) {
   location.reload();
 }
 const CHANGES = { // Was ist neu: wird einmal nach einem Update in der Karte „Neuigkeiten“ gezeigt
+  "1.10.2": ["Die Karte „Neuigkeiten“ erscheint jetzt auch beim ersten Start nach einem Update von 1.9.1"],
   "1.10.1": ["Neues Symbol in Dunkelrot (erscheint auf dem Home-Bildschirm, wenn du die App neu hinzufügst)"],
   "1.10.0": ["Neuer Reiter „Pläne“ in der Baustelle: Bilder und PDF ablegen, ansehen, zoomen, einzeichnen (Text, Stift, Radierer) und teilen", "Bericht in 4 Reiter aufgeteilt (Tag, Arbeit, Notizen, Abschluss), Einstellungen in 5 Bereiche", "Suche, größere Knöpfe für Handschuhe, weichere Bewegungen und Wischen zum Zurückgehen", "Neue Seite „Datenschutz und Rechtliches“ in den Einstellungen", "Sicherungs-Passwort mit mindestens 14 Zeichen und Fortschrittsbalken", "Wetter: Standort auf etwa 10 km gerundet, DWD-Quellenvermerk im Bericht, PDF und Excel, Temperatur auch negativ (± Knopf)", "Neue Hauptfarbe: dunkles Rot", "Updates werden nur noch übernommen, wenn du auf „Jetzt aktualisieren“ tippst"]
 };
@@ -1657,7 +1658,8 @@ function markDev() { // nur in der Dev-Version: Band oben, Titel, Farbe
 (async function start() {
   markDev();
   try {
-    await DB.open(); await loadAll(); applyTheme(); if (S.settings.seenVersion !== VERSION && (!S.settings.seenVersion || !CHANGES[VERSION])) { S.settings.seenVersion = VERSION; saveSettings(); } if (S.settings.pin) S.locked = true;
+    await DB.open(); await loadAll(); applyTheme(); { const sv0 = S.settings.seenVersion; /* Neuigkeiten einmal erzwingen: hat das Gerät schon Daten, aber noch keine „gesehene Version“ gespeichert (Update von 1.9.1), gilt es als „0.0.0“, dann zeigt die Karte „Neu in Version“. Frisch installiert: nichts anzeigen. */
+      if (sv0 !== VERSION && (!sv0 || !CHANGES[VERSION])) { S.settings.seenVersion = (!sv0 && (S.projects.length || S.reports.length)) ? "0.0.0" : VERSION; saveSettings(); } } if (S.settings.pin) S.locked = true;
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
     await render(false); seedPin().then(() => setTimeout(checkUpdate, 1000));
   } catch (e) { $app.replaceChildren(h("div", { class: "notice alert" }, "Der Speicher des Browsers ist nicht verfügbar (" + (e && e.message) + "). Im privaten Modus kann die App keine Daten sichern. Öffne sie in einem normalen Browserfenster.")); return; }
